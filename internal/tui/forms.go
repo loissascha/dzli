@@ -58,24 +58,34 @@ type Console struct{ Out io.Writer }
 
 func (c Console) Status(message string) { fmt.Fprintln(c.Out, message) }
 
-func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, open func(context.Context, uint64) error) error {
-	c.Status("Subscribe to missing items in Steam, accept any required dependencies, and resume downloads.")
+func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, open func(context.Context, uint64) error, refresh func() workshop.Snapshot) error {
+	c.Status("Items without local Steam records may need subscription. Accept any required dependencies and resume downloads.")
 	c.Status("Already subscribed? Check Steam Downloads for paused updates or errors.")
-	var pending []workshop.Item
-	var options []huh.Option[string]
-	for _, item := range snapshot.Items {
-		if item.Ready {
-			continue
-		}
-		pending = append(pending, item)
-		c.Status(fmt.Sprintf("  %s (%d): %s\n    steam://url/CommunityFilePage/%d", item.Mod.Name, item.Mod.ID, item.Reason, item.Mod.ID))
-		options = append(options, huh.NewOption(fmt.Sprintf("Open %s (%d) in Steam", item.Mod.Name, item.Mod.ID), fmt.Sprint(len(pending)-1)))
-	}
-	if !Interactive() {
-		return fmt.Errorf("mods need attention in Steam; subscribe using the URLs above, then retry in a terminal")
-	}
-	options = append(options, huh.NewOption("I have subscribed — wait for Steam downloads", "wait"), huh.NewOption("Cancel", "cancel"))
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if !snapshot.NeedsSubscriptionGuidance() {
+			return nil
+		}
+		var pending []workshop.Item
+		var options []huh.Option[string]
+		for _, item := range snapshot.Items {
+			if item.Ready {
+				continue
+			}
+			if !item.NeedsSubscriptionGuidance() {
+				c.Status(fmt.Sprintf("  %s (%d): %s", item.Mod.Name, item.Mod.ID, item.Reason))
+				continue
+			}
+			pending = append(pending, item)
+			c.Status(fmt.Sprintf("  %s (%d): %s\n    steam://url/CommunityFilePage/%d", item.Mod.Name, item.Mod.ID, item.Reason, item.Mod.ID))
+			options = append(options, huh.NewOption(fmt.Sprintf("Open %s (%d) in Steam", item.Mod.Name, item.Mod.ID), fmt.Sprint(len(pending)-1)))
+		}
+		if !Interactive() {
+			return fmt.Errorf("mods have no local Steam record; check subscriptions using the URLs above, then retry in a terminal")
+		}
+		options = append(options, huh.NewOption("Refresh local mod status", "refresh"), huh.NewOption("Wait for Steam downloads", "wait"), huh.NewOption("Cancel", "cancel"))
 		choice := ""
 		if err := Select(ctx, "Workshop items", options, &choice); err != nil {
 			return err
@@ -85,6 +95,7 @@ func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, 
 			return nil
 		case "cancel":
 			return context.Canceled
+		case "refresh":
 		default:
 			for i, item := range pending {
 				if choice == fmt.Sprint(i) {
@@ -94,5 +105,6 @@ func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, 
 				}
 			}
 		}
+		snapshot = refresh()
 	}
 }

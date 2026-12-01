@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -19,7 +20,7 @@ type fakeUI struct {
 }
 
 func (*fakeUI) Status(string) {}
-func (u *fakeUI) Subscriptions(context.Context, workshop.Snapshot, func(context.Context, uint64) error) error {
+func (u *fakeUI) Subscriptions(context.Context, workshop.Snapshot, func(context.Context, uint64) error, func() workshop.Snapshot) error {
 	u.prompted = true
 	if u.cancel {
 		return context.Canceled
@@ -89,6 +90,45 @@ func TestConnectionNeverLaunchesOnFailure(t *testing.T) {
 			target, _ := server.NewTarget("127.0.0.1:2302", 27016)
 			if err := r.Connect(context.Background(), c, target); err == nil {
 				t.Fatal("expected error")
+			}
+		})
+	}
+}
+
+func TestKnownModsWaitWithoutSubscriptionPrompt(t *testing.T) {
+	for _, completes := range []bool{false, true} {
+		t.Run(fmt.Sprint(completes), func(t *testing.T) {
+			c := gameFixture(t)
+			ui := &fakeUI{}
+			inspections, launches := 0, 0
+			r := Runner{
+				UI: ui, Interval: time.Millisecond, WaitLimit: 20 * time.Millisecond,
+				Query: func(context.Context, string) ([]server.Mod, error) {
+					return []server.Mod{{ID: 123}}, nil
+				},
+				Inspect: func(_ []string, mods []server.Mod) workshop.Snapshot {
+					inspections++
+					return workshop.Snapshot{Items: []workshop.Item{{
+						Mod: mods[0], Known: true, Ready: completes && inspections >= 3,
+						Reason: "Steam reports pending Workshop updates",
+					}}}
+				},
+				Stage: func(_ string, s workshop.Snapshot) ([]string, error) {
+					if !s.Ready() || inspections < 4 {
+						t.Fatal("staged before stable readiness")
+					}
+					return []string{"@dzli-123"}, nil
+				},
+				RunSteam: func(context.Context, ...string) error { launches++; return nil },
+			}
+			target, _ := server.NewTarget("127.0.0.1:2302", 27016)
+			err := r.Connect(context.Background(), c, target)
+			expectedLaunches := 0
+			if completes {
+				expectedLaunches = 1
+			}
+			if ui.prompted || (err == nil) != completes || launches != expectedLaunches {
+				t.Fatalf("prompt=%v launches=%d err=%v", ui.prompted, launches, err)
 			}
 		})
 	}

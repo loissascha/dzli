@@ -44,7 +44,8 @@ plus a small UI interface. Tests exercise failed queries, download transitions,
 timeouts, cancelled prompts, and staging errors without running Steam.
 
 The TUI does not own networking or Steam state. The favorites program exits before
-connection work starts; subscription menus run before the polling wait. Progress
+connection work starts; subscription menus run before the polling wait and receive
+an injected inspection callback for refreshing local status. Progress
 uses ordinary lines so it remains readable in logs and does not compete with Steam
 output. Only changed statuses are printed.
 
@@ -57,7 +58,9 @@ output. Only changed statuses are printed.
 5. Query the supplied UDP query endpoint, retrying up to three complete exchanges.
 6. Decode required Workshop IDs, preserving order and deduplicating IDs.
 7. Inspect local Workshop state across libraries.
-8. Guide manual subscriptions when items are not ready.
+8. Guide manual subscriptions for items without local records; show status for
+   known items and inspection failures, automatically waiting when no subscription
+   guidance is needed.
 9. Poll at two-second intervals, with a configurable overall wait deadline.
 10. Require two consecutive ready observations for modded launches.
 11. Stage `@dzli-<ID>` links inside the game directory.
@@ -97,6 +100,14 @@ References used to understand the wire format:
 - [Existing Linux launcher behavior](https://github.com/bastimeyer/dayz-linux-cli-launcher)
 
 ## Workshop readiness
+
+Local presence and launch readiness are separate. An installed or details entry
+in a valid Workshop manifest establishes that Steam knows an item locally, not
+that the current account subscribes to it. Only unrecorded items receive default
+subscription links; a folder alone does not establish a record. Unreadable
+manifests suppress subscription suggestions because absence cannot be established.
+These presentation decisions never bypass readiness checks. App-wide update flags
+are described as pending Workshop updates rather than individual mod updates.
 
 For each required item, dzli looks for a valid DayZ Workshop manifest and installed
 item entry, a nonzero installed manifest ID, no recorded pending app-level updates,

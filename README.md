@@ -63,12 +63,23 @@ connection failure does not remove that favorite.
 
 ### Subscribing to mods
 
-For missing or pending items, dzli displays their status and a menu:
+dzli uses Steam's local item records to separate subscription guidance from
+download readiness. Known items awaiting updates or installation show a status
+instead of a Workshop link. If only known items need attention, dzli automatically
+waits for Steam. App-wide pending updates do not mean every mod needs updating.
+
+For items without a local Steam record, dzli displays a Workshop menu:
 
 1. Select an item to open its Workshop page in the Steam client.
 2. Click **Subscribe** yourself. Accept any dependencies Steam offers.
-3. Repeat for the remaining items.
-4. Choose **I have subscribed — wait for Steam downloads**.
+3. Use **Refresh local mod status** to remove items Steam has now recorded.
+4. Repeat for remaining items, then choose **Wait for Steam downloads**.
+
+Local records do not prove the current account is subscribed. Already subscribed
+items can still appear before Steam records them locally. Unreadable manifests
+are reported as inspection problems, not missing subscriptions. Missing files for
+recorded items are reported for attention in Steam. The menu also refreshes after
+opening an item.
 
 dzli checks Steam's local manifests and mod files, then stages links and sends a
 launch request to Steam. Progress is a count/status, not a fabricated percentage.

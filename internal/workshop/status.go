@@ -17,10 +17,28 @@ type Item struct {
 	Path   string
 	Ready  bool
 	Reason string
+	// Known means Steam records this item locally, not that the current account
+	// is subscribed. InspectionFailed prevents suggesting subscriptions when
+	// local state could not be read reliably.
+	Known            bool
+	InspectionFailed bool
+}
+
+func (i Item) NeedsSubscriptionGuidance() bool {
+	return !i.Ready && !i.Known && !i.InspectionFailed
 }
 
 type Snapshot struct {
 	Items []Item
+}
+
+func (s Snapshot) NeedsSubscriptionGuidance() bool {
+	for _, item := range s.Items {
+		if item.NeedsSubscriptionGuidance() {
+			return true
+		}
+	}
+	return false
 }
 
 func (s Snapshot) Ready() bool {
@@ -53,21 +71,31 @@ func Inspect(libraries []string, mods []server.Mod) Snapshot {
 	snapshot := Snapshot{Items: make([]Item, 0, len(mods))}
 	for _, mod := range mods {
 		id := strconv.FormatUint(mod.ID, 10)
-		item := Item{Mod: mod, Reason: "not installed; subscribe in Steam"}
+		item := Item{Mod: mod, Reason: "no local Steam item record; subscription may be needed"}
 		for _, state := range states {
 			path := filepath.Join(state.path, "steamapps", "workshop", "content", steam.AppID, id)
 			if state.err != nil {
 				if !os.IsNotExist(state.err) {
-					item.Reason = "cannot read Workshop manifest: " + state.err.Error()
+					item.InspectionFailed = true
+					if !item.Known {
+						item.Reason = "cannot read Workshop manifest: " + state.err.Error()
+					}
 				} else if info, err := os.Stat(path); err == nil && info.IsDir() {
-					item.Reason = "files exist but Steam has no installation manifest"
+					if !item.Known && !item.InspectionFailed {
+						item.Reason = "files exist but Steam has no installation manifest; subscription may be needed"
+					}
 				}
 				continue
 			}
 			installed := state.app.Child("workshopitemsinstalled").Child(id)
 			if installed == nil {
+				if state.app.Child("workshopitemdetails").Child(id) != nil && !item.Known {
+					item.Known = true
+					item.Reason = "Steam records this item but installation is incomplete; check Steam Downloads"
+				}
 				continue
 			}
+			item.Known = true
 			item.Path = path
 			item.Reason = readyReason(state.app, installed, id, path)
 			if item.Reason == "" {

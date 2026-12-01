@@ -85,3 +85,49 @@ func TestStagePreservesUserFiles(t *testing.T) {
 		t.Fatal("user file changed")
 	}
 }
+
+func TestSubscriptionGuidanceUsesRecordsNotReadiness(t *testing.T) {
+	for _, tc := range []struct {
+		name, manifest       string
+		known, failed, guide bool
+	}{
+		{"pending update", strings.Replace(readyManifest, `"NeedsUpdate" "0"`, `"NeedsUpdate" "1"`, 1), true, false, false},
+		{"details only", `"AppWorkshop" { "appid" "221100" "WorkshopItemDetails" { "123" { "manifest" "900" } } }`, true, false, false},
+		{"folder alone", "", false, false, true},
+		{"corrupt manifest", `"AppWorkshop" {`, false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			library := fixture(t, tc.manifest)
+			s := Inspect([]string{library}, []server.Mod{{ID: 123}, {ID: 456}})
+			item := s.Items[0]
+			if item.Ready || item.Known != tc.known || item.InspectionFailed != tc.failed || item.NeedsSubscriptionGuidance() != tc.guide {
+				t.Fatalf("unexpected state: %+v", item)
+			}
+			if s.Items[1].NeedsSubscriptionGuidance() == tc.failed {
+				t.Fatalf("new item guidance: %+v", s.Items[1])
+			}
+		})
+	}
+}
+
+func TestKnownItemWithMissingFilesDoesNotSuggestSubscription(t *testing.T) {
+	library := fixture(t, readyManifest)
+	if err := os.RemoveAll(filepath.Join(library, "steamapps", "workshop", "content")); err != nil {
+		t.Fatal(err)
+	}
+	s := Inspect([]string{library}, []server.Mod{{ID: 123}})
+	if s.Ready() || s.NeedsSubscriptionGuidance() || !s.Items[0].Known {
+		t.Fatalf("unexpected state: %+v", s)
+	}
+}
+
+func TestInspectionAcrossLibraries(t *testing.T) {
+	broken := fixture(t, `"AppWorkshop" {`)
+	known := fixture(t, strings.Replace(readyManifest, `"NeedsUpdate" "0"`, `"NeedsUpdate" "1"`, 1))
+	for _, libraries := range [][]string{{broken, known}, {known, broken}} {
+		s := Inspect(libraries, []server.Mod{{ID: 123}, {ID: 456}})
+		if s.Ready() || s.NeedsSubscriptionGuidance() || !s.Items[0].Known || !s.Items[1].InspectionFailed {
+			t.Fatalf("unexpected state: %+v", s)
+		}
+	}
+}

@@ -16,7 +16,7 @@ import (
 // UI owns interaction; network/filesystem work stays outside the TUI event loop.
 type UI interface {
 	Status(string)
-	Subscriptions(context.Context, workshop.Snapshot, func(context.Context, uint64) error) error
+	Subscriptions(context.Context, workshop.Snapshot, func(context.Context, uint64) error, func() workshop.Snapshot) error
 }
 
 type Runner struct {
@@ -64,8 +64,15 @@ func (r Runner) Connect(ctx context.Context, c config.Config, target server.Targ
 	}
 	r.UI.Status(fmt.Sprintf("Server requires %d Workshop item(s).", len(mods)))
 	snapshot := r.Inspect(libraries, mods)
-	if !snapshot.Ready() {
-		if err := r.UI.Subscriptions(ctx, snapshot, r.OpenWorkshop); err != nil {
+	for _, item := range snapshot.Items {
+		if !item.Ready && !item.NeedsSubscriptionGuidance() {
+			r.UI.Status(fmt.Sprintf("%s (%d): %s", item.Mod.Name, item.Mod.ID, item.Reason))
+		}
+	}
+	if snapshot.NeedsSubscriptionGuidance() {
+		if err := r.UI.Subscriptions(ctx, snapshot, r.OpenWorkshop, func() workshop.Snapshot {
+			return r.Inspect(libraries, mods)
+		}); err != nil {
 			return err
 		}
 	}
