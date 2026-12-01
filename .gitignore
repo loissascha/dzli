@@ -1,0 +1,5 @@
+/bin/
+/dist/
+/dzli
+*.test
+coverage.out

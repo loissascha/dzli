@@ -1,0 +1,37 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Build
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: make linux VERSION="$VERSION"
+      - name: Archive and checksum
+        run: |
+          mkdir -p dist/package
+          cp dist/dzli-linux-amd64 dist/package/dzli
+          cp README.md dist/package/
+          cp -R docs dist/package/
+          tar -C dist/package -czf dist/dzli-linux-amd64.tar.gz dzli README.md docs
+          cd dist
+          sha256sum dzli-linux-amd64.tar.gz > SHA256SUMS
+      - name: Draft release for Linux validation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/dzli-linux-amd64.tar.gz dist/SHA256SUMS --draft --generate-notes
