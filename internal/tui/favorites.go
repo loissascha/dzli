@@ -8,6 +8,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/loissascha/dzli/internal/favorites"
+	"github.com/loissascha/dzli/internal/server"
 )
 
 type favoritesModel struct {
@@ -20,6 +21,22 @@ type favoritesModel struct {
 	err           error
 	message       string
 	save          func([]favorites.Entry) error
+	ctx           context.Context
+	query         func(context.Context, string) (server.Info, error)
+	counts        map[server.Target]favoriteInfo
+	queue         []favorites.Entry
+	generation    int
+	cancelQueries context.CancelFunc
+	queryContext  context.Context
+}
+
+type refreshFavorites struct{}
+
+type favoriteInfo struct {
+	target     server.Target
+	generation int
+	info       server.Info
+	err        error
 }
 
 type favoritesSaved struct {
@@ -27,11 +44,13 @@ type favoritesSaved struct {
 	err     error
 }
 
-func Favorites(ctx context.Context, entries []favorites.Entry, save func([]favorites.Entry) error) (*favorites.Entry, error) {
+func Favorites(ctx context.Context, entries []favorites.Entry, save func([]favorites.Entry) error, query func(context.Context, string) (server.Info, error)) (*favorites.Entry, error) {
 	if err := RequireTerminal(); err != nil {
 		return nil, err
 	}
-	model := favoritesModel{entries: entries, width: 80, height: 24, save: save}
+	programCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	model := favoritesModel{entries: entries, width: 80, height: 24, save: save, ctx: programCtx, query: query}
 	result, err := tea.NewProgram(model, tea.WithContext(ctx)).Run()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -43,10 +62,68 @@ func Favorites(ctx context.Context, entries []favorites.Entry, save func([]favor
 	return final.selected, final.err
 }
 
-func (m favoritesModel) Init() tea.Cmd { return nil }
+func (m favoritesModel) Init() tea.Cmd {
+	return func() tea.Msg { return refreshFavorites{} }
+}
+
+func (m *favoritesModel) refreshCounts() tea.Cmd {
+	if m.query == nil {
+		return nil
+	}
+	if m.cancelQueries != nil {
+		m.cancelQueries()
+	}
+	m.queryContext, m.cancelQueries = context.WithCancel(m.ctx)
+	m.generation++
+	m.counts = make(map[server.Target]favoriteInfo)
+	m.queue = append([]favorites.Entry{}, m.entries...)
+	var commands []tea.Cmd
+	for range min(4, len(m.queue)) {
+		commands = append(commands, m.nextQuery())
+	}
+	return tea.Batch(commands...)
+}
+
+func (m *favoritesModel) nextQuery() tea.Cmd {
+	for len(m.queue) > 0 {
+		entry := m.queue[0]
+		m.queue = m.queue[1:]
+		present := false
+		for _, current := range m.entries {
+			if current.Target == entry.Target {
+				present = true
+				break
+			}
+		}
+		if !present {
+			continue
+		}
+		ctx, query, generation := m.queryContext, m.query, m.generation
+		return func() tea.Msg {
+			info, err := query(ctx, entry.QueryAddress())
+			return favoriteInfo{target: entry.Target, generation: generation, info: info, err: err}
+		}
+	}
+	return nil
+}
 
 func (m favoritesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case refreshFavorites:
+		cmd := m.refreshCounts()
+		return m, cmd
+	case favoriteInfo:
+		if msg.generation != m.generation {
+			return m, nil
+		}
+		for _, entry := range m.entries {
+			if entry.Target == msg.target {
+				m.counts[msg.target] = msg
+				break
+			}
+		}
+		cmd := m.nextQuery()
+		return m, cmd
 	case favoritesSaved:
 		m.saving = false
 		if msg.err != nil {
@@ -86,6 +163,9 @@ func (m favoritesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch key {
+		case "r":
+			cmd := m.refreshCounts()
+			return m, cmd
 		case "q", "esc":
 			return m, tea.Quit
 		case "up", "k":
@@ -124,13 +204,21 @@ func (m favoritesModel) View() tea.View {
 		if i == m.cursor {
 			prefix = "> "
 		}
-		line := fmt.Sprintf("%s%s · %s (query %d)", prefix, entry.Name, entry.Address, entry.QueryPort)
+		players := "…"
+		if result, ok := m.counts[entry.Target]; ok {
+			if result.err != nil {
+				players = "Unavailable"
+			} else {
+				players = fmt.Sprintf("%d/%d", result.info.Players, result.info.MaxPlayers)
+			}
+		}
+		line := fmt.Sprintf("%s%s · Players: %s · %s (query %d)", prefix, entry.Name, players, entry.Address, entry.QueryPort)
 		b.WriteString(lipgloss.NewStyle().MaxWidth(max(1, m.width)).Render(line) + "\n")
 	}
 	if m.confirm {
 		fmt.Fprintf(&b, "\nRemove %q? y / n", m.entries[m.cursor].Name)
 	} else {
-		b.WriteString("\n↑/↓ or j/k select · enter connect · d remove · q quit")
+		b.WriteString("\n↑/↓ or j/k select · enter connect · r refresh · d remove · q quit")
 	}
 	if m.message != "" {
 		b.WriteString("\n" + m.message)

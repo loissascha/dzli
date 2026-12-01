@@ -79,7 +79,8 @@ Local records do not prove the current account is subscribed. Already subscribed
 items can still appear before Steam records them locally. Unreadable manifests
 are reported as inspection problems, not missing subscriptions. Missing files for
 recorded items are reported for attention in Steam. The menu also refreshes after
-opening an item.
+opening an item, keeping the same item selected if it remains. If it disappears,
+selection moves to the next item at that position, or the previous item at the end.
 
 dzli checks Steam's local manifests and mod files, then stages links and sends a
 launch request to Steam. Progress is a count/status, not a fabricated percentage.
@@ -104,8 +105,13 @@ can still reject the connection.
 | `--version`, `--help` | Version and command help |
 
 Favorites use arrows or `j`/`k`, Enter to connect, `d` to remove with `y`/`n`
-confirmation, and `q` to exit. Names are user-defined; no live statistics or server
-browser is included. Both ports are saved, so choosing a favorite needs no flags.
+confirmation, `r` to refresh player counts, and `q` to exit. Names are user-defined.
+Player counts load asynchronously from each saved query port, without API keys or
+a directory service. The list appears immediately with `Players: …`; individual
+results show the server-reported current/max players, or `Unavailable` on failure.
+Queries run up to four at a time with a three-second timeout each and are cancelled
+when leaving the page. Counts refresh on opening the page or pressing `r`, not on
+a timer. Both ports are saved, so choosing a favorite needs no flags.
 
 Use `--wait-timeout 1h` on `connect` or `favorites` for large downloads (default:
 30 minutes after subscription guidance). All commands accept `--config-dir <path>`.

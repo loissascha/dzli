@@ -10,7 +10,8 @@ Read `README.md`, `docs/architecture.md`, and `CONTRIBUTING.md` first.
 - Direct connections require explicit game and query ports; never guess/scan.
 - Favorites have user-defined names and persist both ports.
 - Manual subscription occurs in Steam's Workshop UI.
-- No server browser, live server statistics, auto-unsubscribe, or mod deletion.
+- Favorites may show directly queried player counts. No server browser,
+  auto-unsubscribe, or mod deletion.
 
 ## Code boundaries
 

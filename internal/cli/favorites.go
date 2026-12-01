@@ -25,7 +25,7 @@ func (a *app) favoritesCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			selected, err := tui.Favorites(cmd.Context(), entries, func(entries []favorites.Entry) error { return favorites.Save(a.dir, entries) })
+			selected, err := tui.Favorites(cmd.Context(), entries, func(entries []favorites.Entry) error { return favorites.Save(a.dir, entries) }, server.QueryInfo)
 			if err != nil || selected == nil {
 				return err
 			}

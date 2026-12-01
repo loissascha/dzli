@@ -61,6 +61,8 @@ func (c Console) Status(message string) { fmt.Fprintln(c.Out, message) }
 func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, open func(context.Context, uint64) error, refresh func() workshop.Snapshot) error {
 	c.Status("Items without local Steam records may need subscription. Accept any required dependencies and resume downloads.")
 	c.Status("Already subscribed? Check Steam Downloads for paused updates or errors.")
+	choice := ""
+	selectedIndex := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -80,13 +82,27 @@ func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, 
 			}
 			pending = append(pending, item)
 			c.Status(fmt.Sprintf("  %s (%d): %s\n    steam://url/CommunityFilePage/%d", item.Mod.Name, item.Mod.ID, item.Reason, item.Mod.ID))
-			options = append(options, huh.NewOption(fmt.Sprintf("Open %s (%d) in Steam", item.Mod.Name, item.Mod.ID), fmt.Sprint(len(pending)-1)))
+			options = append(options, huh.NewOption(fmt.Sprintf("Open %s (%d) in Steam", item.Mod.Name, item.Mod.ID), fmt.Sprint(item.Mod.ID)))
 		}
 		if !Interactive() {
 			return fmt.Errorf("mods have no local Steam record; check subscriptions using the URLs above, then retry in a terminal")
 		}
 		options = append(options, huh.NewOption("Refresh local mod status", "refresh"), huh.NewOption("Wait for Steam downloads", "wait"), huh.NewOption("Cancel", "cancel"))
-		choice := ""
+		if choice != "refresh" && len(pending) > 0 {
+			// Keep the same item selected across refreshes. If it disappeared,
+			// use its old position, or the last item when the list shrank.
+			found := false
+			for _, item := range pending {
+				if choice == fmt.Sprint(item.Mod.ID) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				selectedIndex = min(selectedIndex, len(pending)-1)
+				choice = fmt.Sprint(pending[selectedIndex].Mod.ID)
+			}
+		}
 		if err := Select(ctx, "Workshop items", options, &choice); err != nil {
 			return err
 		}
@@ -98,7 +114,8 @@ func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, 
 		case "refresh":
 		default:
 			for i, item := range pending {
-				if choice == fmt.Sprint(i) {
+				if choice == fmt.Sprint(item.Mod.ID) {
+					selectedIndex = i
 					if err := open(ctx, item.Mod.ID); err != nil {
 						return err
 					}

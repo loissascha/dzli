@@ -1,11 +1,16 @@
 package tui
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/loissascha/dzli/internal/favorites"
+	"github.com/loissascha/dzli/internal/server"
 )
 
 func key(s string) tea.KeyPressMsg { return tea.KeyPressMsg{Code: rune(s[0]), Text: s} }
@@ -37,5 +42,88 @@ func TestDeletionRequiresConfirmationAndSuccessfulSave(t *testing.T) {
 	m = updated.(favoritesModel)
 	if saves != 1 || len(m.entries) != 2 || m.message == "" {
 		t.Fatal("failed save removed favorite")
+	}
+}
+
+func TestFavoriteCountsAsyncRefreshAndRemoval(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	started := make(chan struct{}, 4)
+	m := favoritesModel{
+		ctx: ctx, width: 120, height: 24,
+		query: func(ctx context.Context, address string) (server.Info, error) {
+			started <- struct{}{}
+			<-ctx.Done()
+			return server.Info{}, ctx.Err()
+		},
+	}
+	for i := range 6 {
+		m.entries = append(m.entries, favorites.Entry{
+			Name:   fmt.Sprintf("Server %d", i),
+			Target: server.Target{Address: fmt.Sprintf("localhost:%d", 2302+i), QueryPort: 27016},
+		})
+	}
+	updated, cmd := m.Update(refreshFavorites{})
+	m = updated.(favoritesModel)
+	batch := cmd().(tea.BatchMsg)
+	if len(batch) != 4 || len(m.queue) != 2 {
+		t.Fatal("queries were not limited to four")
+	}
+	results := make(chan tea.Msg, 4)
+	for _, command := range batch {
+		go func(command tea.Cmd) { results <- command() }(command)
+	}
+	for range 4 {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			t.Fatal("query did not start")
+		}
+	}
+	updated, _ = m.Update(key("j"))
+	m = updated.(favoritesModel)
+	if m.cursor != 1 || !strings.Contains(m.View().Content, "Players: …") {
+		t.Fatal("list not navigable while queries pending")
+	}
+	oldCtx, generation := m.queryContext, m.generation
+	updated, _ = m.Update(key("r"))
+	m = updated.(favoritesModel)
+	if oldCtx.Err() == nil || m.cursor != 1 || m.generation == generation {
+		t.Fatal("refresh did not cancel old work or preserve selection")
+	}
+	for range 4 {
+		select {
+		case result := <-results:
+			updated, cmd = m.Update(result)
+			m = updated.(favoritesModel)
+			if cmd != nil || len(m.counts) != 0 {
+				t.Fatal("stale result changed refreshed state")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("old query was not cancelled")
+		}
+	}
+	target := m.entries[1].Target
+	updated, _ = m.Update(favoriteInfo{target: target, generation: m.generation, info: server.Info{Players: 42, MaxPlayers: 60}})
+	m = updated.(favoritesModel)
+	if m.cursor != 1 || !strings.Contains(m.View().Content, "Players: 42/60") {
+		t.Fatal("result did not update in place")
+	}
+	updated, _ = m.Update(favoriteInfo{target: target, generation: m.generation, err: errors.New("timeout")})
+	m = updated.(favoritesModel)
+	if !strings.Contains(m.View().Content, "Players: Unavailable") {
+		t.Fatal("failure not displayed")
+	}
+	removed := m.entries[0].Target
+	updated, _ = m.Update(favoritesSaved{entries: m.entries[1:]})
+	m = updated.(favoritesModel)
+	updated, _ = m.Update(favoriteInfo{target: removed, generation: m.generation})
+	m = updated.(favoritesModel)
+	if _, ok := m.counts[removed]; ok {
+		t.Fatal("late result restored removed favorite")
+	}
+	cancel()
+	if m.queryContext.Err() == nil {
+		t.Fatal("page cancellation did not reach queries")
 	}
 }

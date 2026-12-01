@@ -49,6 +49,14 @@ an injected inspection callback for refreshing local status. Progress
 uses ordinary lines so it remains readable in logs and does not compete with Steam
 output. Only changed statuses are printed.
 
+Favorites query A2S_INFO directly at saved query endpoints through an injected
+operation. The list renders before results arrive; asynchronous commands run up
+to four queries at once, each with a three-second overall deadline. Results are
+keyed by target, not row index, and stale refresh generations and removed targets
+are ignored. Opening the page or pressing `r` refreshes counts; refresh and exit
+cancel outstanding work. User-defined names and ordering are preserved. No
+directory service or API key is involved; displayed counts are server-reported.
+
 ## Connection lifecycle
 
 1. Validate game endpoint and explicit query port.
