@@ -91,17 +91,9 @@ immediately. You don't need to install or run the CLI binary.
 
 ### 1. Open the shared favorites list
 
-From your Go module, install a revision containing the library:
+From your Go module, run:
 
 ```sh
-go get github.com/loissascha/dzli@main
-```
-
-For local development before publishing, point your module at your checkout
-instead:
-
-```sh
-go mod edit -replace github.com/loissascha/dzli=/absolute/path/to/dzli
 go get github.com/loissascha/dzli
 ```
 
