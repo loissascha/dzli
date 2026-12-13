@@ -78,20 +78,13 @@ func TestConnectSubscriptionAndLock(t *testing.T) {
 	}
 	a, b := clients(t)
 	root := t.TempDir()
-	apps := filepath.Join(root, "steamapps")
-	if err := os.MkdirAll(filepath.Join(apps, "common", "DayZ"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	manifest := `"AppState" { "appid" "221100" "installdir" "DayZ" }`
-	if err := os.WriteFile(filepath.Join(apps, "appmanifest_221100.acf"), []byte(manifest), 0600); err != nil {
-		t.Fatal(err)
-	}
+	installGame(t, root)
 	exe := filepath.Join(root, "steam")
 	if err := os.WriteFile(exe, nil, 0700); err != nil {
 		t.Fatal(err)
 	}
 	cfg := dzli.Config{SteamRoot: root, Library: root, SteamExe: exe, Profile: "Test"}
-	if err := a.SaveConfig(cfg); err != nil {
+	if err := a.Setup(dzli.SetupOptions{SteamRoot: root, SteamExe: exe, Profile: cfg.Profile}); err != nil {
 		t.Fatal(err)
 	}
 

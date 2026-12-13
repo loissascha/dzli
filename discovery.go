@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/loissascha/dzli/internal/connect"
@@ -16,16 +17,45 @@ type Discovery struct {
 	SteamExe string
 }
 
+// Discover finds native Steam roots and the steam executable on PATH without
+// requiring a saved configuration.
 func (c *Client) Discover() Discovery {
 	exe, err := exec.LookPath("steam")
 	if err != nil {
 		exe = ""
 	}
-	return Discovery{Roots: steam.Roots(), SteamExe: exe}
+	roots := slices.DeleteFunc(steam.Roots(), func(root string) bool { return ValidateSteamRoot(root) != nil })
+	return Discovery{Roots: roots, SteamExe: exe}
+}
+
+func resolveRoot(root string) (string, error) {
+	if root == "" {
+		return "", fmt.Errorf("Steam root is required")
+	}
+	path, err := ExpandPath(root)
+	if err != nil {
+		return "", fmt.Errorf("Steam root: %w", err)
+	}
+	return path, ValidateSteamRoot(path)
+}
+
+// SteamLibraries lists the selected root and mounted libraries known to Steam.
+func SteamLibraries(root string) ([]string, error) {
+	path, err := resolveRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	return steam.Libraries(path)
 }
 
 // DayZLibraries returns usable DayZ installations for a selected Steam root.
-func DayZLibraries(root string) ([]string, error) { return steam.DayZLibraries(root) }
+func DayZLibraries(root string) ([]string, error) {
+	path, err := resolveRoot(root)
+	if err != nil {
+		return nil, err
+	}
+	return steam.DayZLibraries(path)
+}
 
 func RequireLinux() error { return steam.RequireLinux() }
 

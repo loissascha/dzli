@@ -3,7 +3,6 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -33,8 +32,7 @@ func New(version string) *cobra.Command {
 		&cobra.Command{
 			Use: "setup", Aliases: []string{"init"}, Short: "Discover native Steam and configure DayZ",
 			Args: cobra.NoArgs, RunE: a.withClient(func(cmd *cobra.Command, _ []string) error {
-				_, err := a.setup(cmd.Context())
-				return err
+				return a.setup(cmd.Context())
 			}),
 		},
 		a.connectCommand(), a.favoritesCommand(), a.doctorCommand(),
@@ -53,19 +51,19 @@ func (a *app) withClient(run func(*cobra.Command, []string) error) func(*cobra.C
 	}
 }
 
-func (a *app) ensureConfig(ctx context.Context) (dzli.Config, error) {
-	c, err := a.client.Config()
-	if errors.Is(err, os.ErrNotExist) {
+func (a *app) ensureConfig(ctx context.Context) error {
+	configured, err := a.client.IsConfigured()
+	if err != nil {
+		return fmt.Errorf("%w; inspect %s or run dzli setup", err, filepath.Join(a.client.ConfigDir(), "config.toml"))
+	}
+	if !configured {
 		if !tui.Interactive() {
-			return c, fmt.Errorf("configuration missing; run dzli setup in an interactive terminal")
+			return fmt.Errorf("configuration missing; run dzli setup in an interactive terminal")
 		}
 		fmt.Println("First run: let's configure dzli before connecting.")
 		return a.setup(ctx)
 	}
-	if err != nil {
-		return c, fmt.Errorf("%w; inspect %s or run dzli setup", err, filepath.Join(a.client.ConfigDir(), "config.toml"))
-	}
-	return c, nil
+	return nil
 }
 
 func (a *app) connectCommand() *cobra.Command {
@@ -106,7 +104,7 @@ func (a *app) connect(ctx context.Context, target dzli.Target, wait time.Duratio
 	if err := dzli.RequireLinux(); err != nil {
 		return err
 	}
-	if _, err := a.ensureConfig(ctx); err != nil {
+	if err := a.ensureConfig(ctx); err != nil {
 		return err
 	}
 	ui := tui.Console{Out: os.Stdout, Target: target}

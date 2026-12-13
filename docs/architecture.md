@@ -42,6 +42,10 @@ internal/vdf       bounded-depth text KeyValues parser
 
 The CLI and TUI consume the root `dzli` package, which has no terminal dependencies.
 `Open` resolves a directory; reads reload state and writes take the advisory lock.
+`IsConfigured` distinguishes missing settings from invalid data. `Setup` merges
+changes under lock, discovers omitted paths, validates the installation and saves
+atomically. Missing or ambiguous paths return a `SelectionError` before prompting
+in the caller. See the [Go library guide](library.md).
 `Connect` holds that lock from configuration load through Steam handoff.
 `connect.Runner` accepts injectable query, inspection, staging, and Steam functions,
 plus a small UI interface adapted to synchronous progress and subscription callbacks.

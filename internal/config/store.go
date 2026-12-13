@@ -56,7 +56,11 @@ func (c Config) Validate() error {
 			return fmt.Errorf("Steam and library paths must be absolute")
 		}
 	}
-	if strings.TrimSpace(c.Profile) == "" || strings.ContainsAny(c.Profile, "\"\r\n\x00") {
+	return ValidateProfile(c.Profile)
+}
+
+func ValidateProfile(name string) error {
+	if strings.TrimSpace(name) == "" || strings.ContainsAny(name, "\"\r\n\x00") {
 		return fmt.Errorf("profile_name must be nonempty and contain no quotes or line breaks")
 	}
 	return nil
