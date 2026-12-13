@@ -9,15 +9,15 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/loissascha/dzli/internal/config"
-	"github.com/loissascha/dzli/internal/connect"
-	"github.com/loissascha/dzli/internal/server"
-	"github.com/loissascha/dzli/internal/steam"
+	"github.com/loissascha/dzli"
 	"github.com/loissascha/dzli/internal/tui"
 	"github.com/spf13/cobra"
 )
 
-type app struct{ dir string }
+type app struct {
+	dir    string
+	client *dzli.Client
+}
 
 func New(version string) *cobra.Command {
 	a := &app{}
@@ -32,7 +32,7 @@ func New(version string) *cobra.Command {
 	root.AddCommand(
 		&cobra.Command{
 			Use: "setup", Aliases: []string{"init"}, Short: "Discover native Steam and configure DayZ",
-			Args: cobra.NoArgs, RunE: a.locked(func(cmd *cobra.Command, _ []string) error {
+			Args: cobra.NoArgs, RunE: a.withClient(func(cmd *cobra.Command, _ []string) error {
 				_, err := a.setup(cmd.Context())
 				return err
 			}),
@@ -42,28 +42,19 @@ func New(version string) *cobra.Command {
 	return root
 }
 
-func (a *app) locked(run func(*cobra.Command, []string) error) func(*cobra.Command, []string) error {
+func (a *app) withClient(run func(*cobra.Command, []string) error) func(*cobra.Command, []string) error {
 	return func(cmd *cobra.Command, args []string) error {
-		var err error
-		if a.dir == "" {
-			a.dir, err = config.Directory()
-		} else {
-			a.dir, err = filepath.Abs(a.dir)
-		}
+		client, err := dzli.OpenWithOptions(dzli.Options{ConfigDir: a.dir})
 		if err != nil {
 			return err
 		}
-		release, err := config.Lock(a.dir)
-		if err != nil {
-			return err
-		}
-		defer release()
+		a.client = client
 		return run(cmd, args)
 	}
 }
 
-func (a *app) ensureConfig(ctx context.Context) (config.Config, error) {
-	c, err := config.Load(a.dir)
+func (a *app) ensureConfig(ctx context.Context) (dzli.Config, error) {
+	c, err := a.client.Config()
 	if errors.Is(err, os.ErrNotExist) {
 		if !tui.Interactive() {
 			return c, fmt.Errorf("configuration missing; run dzli setup in an interactive terminal")
@@ -72,7 +63,7 @@ func (a *app) ensureConfig(ctx context.Context) (config.Config, error) {
 		return a.setup(ctx)
 	}
 	if err != nil {
-		return c, fmt.Errorf("%w; inspect %s or run dzli setup", err, filepath.Join(a.dir, "config.toml"))
+		return c, fmt.Errorf("%w; inspect %s or run dzli setup", err, filepath.Join(a.client.ConfigDir(), "config.toml"))
 	}
 	return c, nil
 }
@@ -84,15 +75,15 @@ func (a *app) connectCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use: "connect <host:game-port>", Short: "Prepare required mods and launch DayZ",
 		Args: cobra.ExactArgs(1),
-		RunE: a.locked(func(cmd *cobra.Command, args []string) error {
-			target, err := server.NewTarget(args[0], queryPort)
+		RunE: a.withClient(func(cmd *cobra.Command, args []string) error {
+			target, err := dzli.NewTarget(args[0], queryPort)
 			if err != nil {
 				return err
 			}
 			if wait <= 0 {
 				return fmt.Errorf("--wait-timeout must be positive")
 			}
-			if err := steam.RequireLinux(); err != nil {
+			if err := dzli.RequireLinux(); err != nil {
 				return err
 			}
 			// Capture and save the user's name before setup or any network work.
@@ -111,24 +102,14 @@ func (a *app) connectCommand() *cobra.Command {
 	return cmd
 }
 
-func (a *app) connect(ctx context.Context, target server.Target, wait time.Duration) error {
-	if err := steam.RequireLinux(); err != nil {
+func (a *app) connect(ctx context.Context, target dzli.Target, wait time.Duration) error {
+	if err := dzli.RequireLinux(); err != nil {
 		return err
 	}
-	c, err := a.ensureConfig(ctx)
-	if err != nil {
+	if _, err := a.ensureConfig(ctx); err != nil {
 		return err
 	}
-	if !steam.IsRoot(c.SteamRoot) {
-		return fmt.Errorf("Steam root is unavailable; run dzli setup")
-	}
-	if err := steam.ValidateExecutable(c.SteamExe); err != nil {
-		return err
-	}
-	client := steam.Client{Executable: c.SteamExe, Output: os.Stderr}
-	ui := tui.Console{Out: os.Stdout}
+	ui := tui.Console{Out: os.Stdout, Target: target}
 	ui.Status("Keep native Steam running and online, with Workshop downloads enabled.")
-	runner := connect.New(client, ui)
-	runner.WaitLimit = wait
-	return runner.Connect(ctx, c, target)
+	return a.client.Connect(ctx, target, dzli.ConnectOptions{WaitTimeout: wait, SteamOutput: os.Stderr, OnProgress: ui.Progress, OnSubscriptions: ui.Subscriptions})
 }

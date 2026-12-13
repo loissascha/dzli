@@ -9,7 +9,7 @@ import (
 	"os"
 
 	"charm.land/huh/v2"
-	"github.com/loissascha/dzli/internal/workshop"
+	"github.com/loissascha/dzli"
 	"golang.org/x/term"
 )
 
@@ -54,11 +54,45 @@ func Confirm(ctx context.Context, title string) (bool, error) {
 	return value, err
 }
 
-type Console struct{ Out io.Writer }
+type Console struct {
+	Out    io.Writer
+	Target dzli.Target
+}
 
 func (c Console) Status(message string) { fmt.Fprintln(c.Out, message) }
 
-func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, open func(context.Context, uint64) error, refresh func() workshop.Snapshot) error {
+func (c Console) Progress(e dzli.Event) {
+	items := e.Snapshot.Items
+	switch e.Phase {
+	case dzli.Querying:
+		c.Status("Querying required mods at " + c.Target.QueryAddress() + "…")
+	case dzli.Inspected:
+		c.Status(fmt.Sprintf("Server requires %d Workshop item(s).", len(items)))
+		for _, item := range items {
+			if !item.Ready && !item.NeedsSubscriptionGuidance() {
+				c.Status(fmt.Sprintf("%s (%d): %s", item.Mod.Name, item.Mod.ID, item.Reason))
+			}
+		}
+	case dzli.Waiting:
+		ready, reason := 0, ""
+		for _, item := range items {
+			if item.Ready {
+				ready++
+			} else if reason == "" {
+				reason = fmt.Sprintf(" %s (%d): %s", item.Mod.Name, item.Mod.ID, item.Reason)
+			}
+		}
+		c.Status(fmt.Sprintf("Waiting for Steam: %d/%d ready.%s", ready, len(items), reason))
+	case dzli.Staging:
+		c.Status("Preparing mod paths…")
+	case dzli.Launching:
+		c.Status("Launching DayZ through Steam…")
+	case dzli.HandedOff:
+		c.Status("Launch request handed to Steam.")
+	}
+}
+
+func (c Console) Subscriptions(ctx context.Context, snapshot dzli.Snapshot, open func(context.Context, uint64) error, refresh func() dzli.Snapshot) error {
 	c.Status("Items without local Steam records may need subscription. Accept any required dependencies and resume downloads.")
 	c.Status("Already subscribed? Check Steam Downloads for paused updates or errors.")
 	choice := ""
@@ -70,7 +104,7 @@ func (c Console) Subscriptions(ctx context.Context, snapshot workshop.Snapshot, 
 		if !snapshot.NeedsSubscriptionGuidance() {
 			return nil
 		}
-		var pending []workshop.Item
+		var pending []dzli.Item
 		var options []huh.Option[string]
 		for _, item := range snapshot.Items {
 			if item.Ready {

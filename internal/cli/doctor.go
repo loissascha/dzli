@@ -2,20 +2,17 @@ package cli
 
 import (
 	"fmt"
-	"path/filepath"
 	"runtime"
 
-	"github.com/loissascha/dzli/internal/config"
-	"github.com/loissascha/dzli/internal/steam"
 	"github.com/spf13/cobra"
 )
 
 func (a *app) doctorCommand() *cobra.Command {
 	return &cobra.Command{
 		Use: "doctor", Short: "Check configuration and native Steam paths", Args: cobra.NoArgs,
-		RunE: a.locked(func(cmd *cobra.Command, _ []string) error {
+		RunE: a.withClient(func(cmd *cobra.Command, _ []string) error {
 			out := cmd.OutOrStdout()
-			fmt.Fprintf(out, "Platform: %s/%s\nConfiguration: %s\n", runtime.GOOS, runtime.GOARCH, a.dir)
+			fmt.Fprintf(out, "Platform: %s/%s\nConfiguration: %s\n", runtime.GOOS, runtime.GOARCH, a.client.ConfigDir())
 			failures := 0
 			check := func(label string, err error) {
 				if err != nil {
@@ -25,25 +22,19 @@ func (a *app) doctorCommand() *cobra.Command {
 					fmt.Fprintf(out, "OK   %s\n", label)
 				}
 			}
-			check("Linux runtime", steam.RequireLinux())
-			c, err := config.Load(a.dir)
-			check("Configuration", err)
-			if err == nil {
-				var rootErr error
-				if !steam.IsRoot(c.SteamRoot) {
-					rootErr = fmt.Errorf("missing steamapps directory at %s", c.SteamRoot)
+			d := a.client.Doctor()
+			check("Linux runtime", d.Runtime)
+			check("Configuration", d.Config)
+			if d.Config == nil {
+				check("Steam root", d.SteamRoot)
+				check("Steam executable", d.SteamExe)
+				check("DayZ library", d.Library)
+				if d.Library == nil {
+					fmt.Fprintf(out, "     Game directory: %s\n", d.GameDir)
 				}
-				check("Steam root", rootErr)
-				check("Steam executable", steam.ValidateExecutable(c.SteamExe))
-				game, err := steam.GameDir(c.Library)
-				check("DayZ library", err)
-				if err == nil {
-					fmt.Fprintf(out, "     Game directory: %s\n", game)
-				}
-				libraries, err := steam.Libraries(c.SteamRoot)
-				check("Steam library metadata", err)
-				for _, library := range libraries {
-					fmt.Fprintf(out, "     Workshop manifest: %s\n", filepath.Join(library, "steamapps", "workshop", "appworkshop_"+steam.AppID+".acf"))
+				check("Steam library metadata", d.Metadata)
+				for _, path := range d.WorkshopManifests {
+					fmt.Fprintf(out, "     Workshop manifest: %s\n", path)
 				}
 			}
 			fmt.Fprintln(out, "Manual checks: Steam online; Proton enabled for DayZ; Proton BattlEye Runtime installed; Steam Downloads unpaused.")

@@ -18,7 +18,7 @@ supported DayZ runtime.
 Before submitting changes:
 
 ```sh
-gofmt -w cmd internal
+gofmt -w cmd internal *.go
 go vet ./...
 go test -race ./...
 ```

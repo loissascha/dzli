@@ -2,6 +2,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -95,6 +96,8 @@ func AtomicWrite(path string, data []byte) error {
 	return os.Rename(f.Name(), path)
 }
 
+var ErrBusy = errors.New("another dzli session is active")
+
 // Lock serializes dzli sessions, including read-modify-write favorites updates
 // and mod staging. The OS releases the advisory lock after a crash.
 func Lock(dir string) (func(), error) {
@@ -107,7 +110,10 @@ func Lock(dir string) (func(), error) {
 	}
 	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		f.Close()
-		return nil, fmt.Errorf("another dzli session is active, or locking failed: %w", err)
+		if errors.Is(err, unix.EWOULDBLOCK) {
+			return nil, ErrBusy
+		}
+		return nil, fmt.Errorf("lock dzli directory: %w", err)
 	}
 	return func() { _ = unix.Flock(int(f.Fd()), unix.LOCK_UN); _ = f.Close() }, nil
 }

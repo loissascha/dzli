@@ -5,25 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"charm.land/huh/v2"
-	"github.com/loissascha/dzli/internal/config"
-	"github.com/loissascha/dzli/internal/steam"
+	"github.com/loissascha/dzli"
 	"github.com/loissascha/dzli/internal/tui"
 )
 
-func (a *app) setup(ctx context.Context) (config.Config, error) {
-	var c config.Config
-	if err := steam.RequireLinux(); err != nil {
+func (a *app) setup(ctx context.Context) (dzli.Config, error) {
+	var c dzli.Config
+	if err := dzli.RequireLinux(); err != nil {
 		return c, err
 	}
 	if err := tui.RequireTerminal(); err != nil {
 		return c, err
 	}
-	old, err := config.Load(a.dir)
+	save := a.client.SaveConfig
+	old, err := a.client.Config()
 	if err == nil {
 		c = old
 	} else if !errors.Is(err, os.ErrNotExist) {
@@ -31,56 +30,49 @@ func (a *app) setup(ctx context.Context) (config.Config, error) {
 		if promptErr != nil {
 			return c, promptErr
 		}
+		save = a.client.ReplaceConfig
 		if !ok {
 			return c, context.Canceled
 		}
 	}
 	c.Version = 1
-	roots := steam.Roots()
-	c.SteamRoot, err = choosePath(ctx, "Native Steam installation", roots, c.SteamRoot, func(s string) error {
-		path, err := steam.ExpandPath(s)
+	discovery := a.client.Discover()
+	c.SteamRoot, err = choosePath(ctx, "Native Steam installation", discovery.Roots, c.SteamRoot, func(s string) error {
+		path, err := dzli.ExpandPath(s)
 		if err != nil {
 			return err
 		}
-		if strings.Contains(path, "/.var/app/com.valvesoftware.Steam/") {
-			return fmt.Errorf("Flatpak Steam is not supported in this release")
-		}
-		if !steam.IsRoot(path) {
-			return fmt.Errorf("select the Steam root containing steamapps")
-		}
-		return nil
+		return dzli.ValidateSteamRoot(path)
 	})
 	if err != nil {
 		return c, err
 	}
 	if c.SteamExe == "" {
-		if executable, err := exec.LookPath("steam"); err == nil {
-			c.SteamExe = executable
-		}
+		c.SteamExe = discovery.SteamExe
 	}
 	if err := tui.Input(ctx, "Native Steam executable", &c.SteamExe, func(s string) error {
-		path, err := steam.ExpandPath(s)
+		path, err := dzli.ExpandPath(s)
 		if err != nil {
 			return err
 		}
-		return steam.ValidateExecutable(path)
+		return dzli.ValidateSteamExecutable(path)
 	}); err != nil {
 		return c, err
 	}
-	c.SteamExe, err = steam.ExpandPath(c.SteamExe)
+	c.SteamExe, err = dzli.ExpandPath(c.SteamExe)
 	if err != nil {
 		return c, err
 	}
-	libraries, err := steam.DayZLibraries(c.SteamRoot)
+	libraries, err := dzli.DayZLibraries(c.SteamRoot)
 	if err != nil {
 		return c, err
 	}
 	c.Library, err = choosePath(ctx, "Steam library containing DayZ", libraries, c.Library, func(s string) error {
-		path, err := steam.ExpandPath(s)
+		path, err := dzli.ExpandPath(s)
 		if err != nil {
 			return err
 		}
-		_, err = steam.GameDir(path)
+		_, err = dzli.GameDir(path)
 		return err
 	})
 	if err != nil {
@@ -94,10 +86,10 @@ func (a *app) setup(ctx context.Context) (config.Config, error) {
 		return c, err
 	}
 	c.Profile = strings.TrimSpace(c.Profile)
-	if err := config.Save(a.dir, c); err != nil {
+	if err := save(c); err != nil {
 		return c, err
 	}
-	fmt.Printf("Saved %s\n", filepath.Join(a.dir, "config.toml"))
+	fmt.Printf("Saved %s\n", filepath.Join(a.client.ConfigDir(), "config.toml"))
 	fmt.Println("In Steam, enable Proton for DayZ and install the Proton BattlEye Runtime.")
 	fmt.Println("Launch DayZ once through Steam; choose the DayZ client rather than the launcher.")
 	fmt.Println("Then keep Steam running and online when using dzli.")
@@ -135,5 +127,5 @@ func choosePath(ctx context.Context, title string, candidates []string, current 
 	if err := validate(value); err != nil {
 		return "", err
 	}
-	return steam.ExpandPath(value)
+	return dzli.ExpandPath(value)
 }

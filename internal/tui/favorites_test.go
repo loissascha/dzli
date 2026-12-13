@@ -9,8 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/loissascha/dzli/internal/favorites"
-	"github.com/loissascha/dzli/internal/server"
+	"github.com/loissascha/dzli"
 )
 
 func key(s string) tea.KeyPressMsg { return tea.KeyPressMsg{Code: rune(s[0]), Text: s} }
@@ -18,8 +17,8 @@ func key(s string) tea.KeyPressMsg { return tea.KeyPressMsg{Code: rune(s[0]), Te
 func TestDeletionRequiresConfirmationAndSuccessfulSave(t *testing.T) {
 	saves := 0
 	m := favoritesModel{
-		entries: []favorites.Entry{{Name: "A"}, {Name: "B"}},
-		save:    func([]favorites.Entry) error { saves++; return errors.New("disk full") },
+		entries: []dzli.Favorite{{Name: "A"}, {Name: "B"}},
+		remove:  func(string) error { saves++; return errors.New("disk full") },
 	}
 	updated, _ := m.Update(key("d"))
 	m = updated.(favoritesModel)
@@ -51,16 +50,16 @@ func TestFavoriteCountsAsyncRefreshAndRemoval(t *testing.T) {
 	started := make(chan struct{}, 4)
 	m := favoritesModel{
 		ctx: ctx, width: 120, height: 24,
-		query: func(ctx context.Context, address string) (server.Info, error) {
+		query: func(ctx context.Context, target dzli.Target) (dzli.ServerInfo, error) {
 			started <- struct{}{}
 			<-ctx.Done()
-			return server.Info{}, ctx.Err()
+			return dzli.ServerInfo{}, ctx.Err()
 		},
 	}
 	for i := range 6 {
-		m.entries = append(m.entries, favorites.Entry{
+		m.entries = append(m.entries, dzli.Favorite{
 			Name:   fmt.Sprintf("Server %d", i),
-			Target: server.Target{Address: fmt.Sprintf("localhost:%d", 2302+i), QueryPort: 27016},
+			Target: dzli.Target{Address: fmt.Sprintf("localhost:%d", 2302+i), QueryPort: 27016},
 		})
 	}
 	updated, cmd := m.Update(refreshFavorites{})
@@ -86,9 +85,16 @@ func TestFavoriteCountsAsyncRefreshAndRemoval(t *testing.T) {
 		t.Fatal("list not navigable while queries pending")
 	}
 	oldCtx, generation := m.queryContext, m.generation
-	updated, _ = m.Update(key("r"))
+	initial := m.entries
+	m.load = func() ([]dzli.Favorite, error) {
+		entries := append([]dzli.Favorite{}, initial...)
+		entries[1].Name = "Renamed externally"
+		return entries, nil
+	}
+	updated, reload := m.Update(key("r"))
+	updated, _ = updated.Update(reload())
 	m = updated.(favoritesModel)
-	if oldCtx.Err() == nil || m.cursor != 1 || m.generation == generation {
+	if oldCtx.Err() == nil || m.cursor != 1 || m.generation == generation || m.entries[1].Name != "Renamed externally" {
 		t.Fatal("refresh did not cancel old work or preserve selection")
 	}
 	for range 4 {
@@ -104,7 +110,7 @@ func TestFavoriteCountsAsyncRefreshAndRemoval(t *testing.T) {
 		}
 	}
 	target := m.entries[1].Target
-	updated, _ = m.Update(favoriteInfo{target: target, generation: m.generation, info: server.Info{Players: 42, MaxPlayers: 60}})
+	updated, _ = m.Update(favoriteInfo{target: target, generation: m.generation, info: dzli.ServerInfo{Players: 42, MaxPlayers: 60}})
 	m = updated.(favoritesModel)
 	if m.cursor != 1 || !strings.Contains(m.View().Content, "Players: 42/60") {
 		t.Fatal("result did not update in place")

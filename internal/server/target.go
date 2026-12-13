@@ -15,21 +15,29 @@ type Target struct {
 }
 
 func NewTarget(address string, queryPort int) (Target, error) {
-	host, port, err := net.SplitHostPort(address)
-	if err != nil || host == "" {
-		return Target{}, fmt.Errorf("expected host:game-port (IPv6: [address]:port)")
-	}
-	if strings.ContainsAny(host, `/\;"`) || strings.ContainsFunc(host, unicode.IsSpace) || strings.ContainsFunc(host, unicode.IsControl) {
-		return Target{}, fmt.Errorf("invalid server host")
-	}
-	p, err := strconv.Atoi(port)
-	if err != nil || p < 1 || p > 65535 {
-		return Target{}, fmt.Errorf("game port must be between 1 and 65535")
+	address, err := NormalizeAddress(address)
+	if err != nil {
+		return Target{}, err
 	}
 	if queryPort < 1 || queryPort > 65535 {
 		return Target{}, fmt.Errorf("--query-port is required and must be between 1 and 65535")
 	}
-	return Target{net.JoinHostPort(strings.ToLower(host), strconv.Itoa(p)), uint16(queryPort)}, nil
+	return Target{address, uint16(queryPort)}, nil
+}
+
+func NormalizeAddress(address string) (string, error) {
+	host, port, err := net.SplitHostPort(address)
+	if err != nil || host == "" {
+		return "", fmt.Errorf("expected host:game-port (IPv6: [address]:port)")
+	}
+	if strings.ContainsAny(host, `/\;"`) || strings.ContainsFunc(host, unicode.IsSpace) || strings.ContainsFunc(host, unicode.IsControl) {
+		return "", fmt.Errorf("invalid server host")
+	}
+	p, err := strconv.Atoi(port)
+	if err != nil || p < 1 || p > 65535 {
+		return "", fmt.Errorf("game port must be between 1 and 65535")
+	}
+	return net.JoinHostPort(strings.ToLower(host), strconv.Itoa(p)), nil
 }
 
 func (t Target) QueryAddress() string {

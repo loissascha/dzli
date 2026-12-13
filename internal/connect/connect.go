@@ -4,6 +4,7 @@ package connect
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/loissascha/dzli/internal/config"
@@ -13,9 +14,24 @@ import (
 	"github.com/loissascha/dzli/internal/workshop"
 )
 
-// UI owns interaction; network/filesystem work stays outside the TUI event loop.
+type Phase string
+
+const (
+	Querying  Phase = "querying"
+	Inspected Phase = "inspected"
+	Waiting   Phase = "waiting"
+	Staging   Phase = "staging"
+	Launching Phase = "launching"
+	HandedOff Phase = "handed_off"
+)
+
+type Event struct {
+	Phase    Phase
+	Snapshot workshop.Snapshot
+}
+
 type UI interface {
-	Status(string)
+	Progress(Event)
 	Subscriptions(context.Context, workshop.Snapshot, func(context.Context, uint64) error, func() workshop.Snapshot) error
 }
 
@@ -38,36 +54,36 @@ func New(client steam.Client, ui UI) Runner {
 	}
 }
 
+// Libraries includes manually selected installations not in libraryfolders.vdf.
+func Libraries(c config.Config) ([]string, error) {
+	libraries, err := steam.Libraries(c.SteamRoot)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(libraries, c.Library) {
+		libraries = append(libraries, c.Library)
+	}
+	return libraries, nil
+}
+
 func (r Runner) Connect(ctx context.Context, c config.Config, target server.Target) error {
 	gameDir, err := steam.GameDir(c.Library)
 	if err != nil {
 		return err
 	}
-	libraries, err := steam.Libraries(c.SteamRoot)
+	libraries, err := Libraries(c)
 	if err != nil {
 		return err
 	}
-	// A manually selected library need not yet appear in libraryfolders.vdf.
-	found := false
-	for _, library := range libraries {
-		if library == c.Library {
-			found = true
-		}
-	}
-	if !found {
-		libraries = append(libraries, c.Library)
-	}
-	r.UI.Status("Querying required mods at " + target.QueryAddress() + "…")
+	r.UI.Progress(Event{Phase: Querying})
 	mods, err := r.Query(ctx, target.QueryAddress())
 	if err != nil {
 		return fmt.Errorf("server mod query failed: %w", err)
 	}
-	r.UI.Status(fmt.Sprintf("Server requires %d Workshop item(s).", len(mods)))
 	snapshot := r.Inspect(libraries, mods)
-	for _, item := range snapshot.Items {
-		if !item.Ready && !item.NeedsSubscriptionGuidance() {
-			r.UI.Status(fmt.Sprintf("%s (%d): %s", item.Mod.Name, item.Mod.ID, item.Reason))
-		}
+	r.UI.Progress(Event{Phase: Inspected, Snapshot: workshop.Snapshot{Items: slices.Clone(snapshot.Items)}})
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	if snapshot.NeedsSubscriptionGuidance() {
 		if err := r.UI.Subscriptions(ctx, snapshot, r.OpenWorkshop, func() workshop.Snapshot {
@@ -76,14 +92,17 @@ func (r Runner) Connect(ctx context.Context, c config.Config, target server.Targ
 			return err
 		}
 	}
-	snapshot, err = r.wait(ctx, libraries, mods)
+	snapshot, err = r.Wait(ctx, libraries, mods)
 	if err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	r.UI.Status("Preparing mod paths…")
+	r.UI.Progress(Event{Phase: Staging})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	names, err := r.Stage(gameDir, snapshot)
 	if err != nil {
 		return err
@@ -95,15 +114,18 @@ func (r Runner) Connect(ctx context.Context, c config.Config, target server.Targ
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	r.UI.Status("Launching DayZ through Steam…")
+	r.UI.Progress(Event{Phase: Launching})
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if err := r.RunSteam(ctx, args...); err != nil {
 		return err
 	}
-	r.UI.Status("Launch request handed to Steam.")
+	r.UI.Progress(Event{Phase: HandedOff})
 	return nil
 }
 
-func (r Runner) wait(ctx context.Context, libraries []string, mods []server.Mod) (workshop.Snapshot, error) {
+func (r Runner) Wait(ctx context.Context, libraries []string, mods []server.Mod) (workshop.Snapshot, error) {
 	interval := r.Interval
 	if interval <= 0 {
 		interval = 2 * time.Second
@@ -116,40 +138,30 @@ func (r Runner) wait(ctx context.Context, libraries []string, mods []server.Mod)
 	defer cancel()
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
-	var previous string
+	var previous []workshop.Item
 	// Require two consecutive ready observations for modded launches. This
 	// reduces, but cannot eliminate, races with Steam rewriting its manifest.
 	readyBefore := false
-	for {
-		if err := ctx.Err(); err != nil {
-			return workshop.Snapshot{}, err
-		}
+	for waitCtx.Err() == nil {
 		s := r.Inspect(libraries, mods)
+		if waitCtx.Err() != nil {
+			break
+		}
 		if s.Ready() && (readyBefore || len(mods) == 0) {
 			return s, nil
 		}
 		readyBefore = s.Ready()
-		ready := 0
-		reason := ""
-		for _, item := range s.Items {
-			if item.Ready {
-				ready++
-			} else if reason == "" {
-				reason = fmt.Sprintf(" %s (%d): %s", item.Mod.Name, item.Mod.ID, item.Reason)
-			}
-		}
-		message := fmt.Sprintf("Waiting for Steam: %d/%d ready.%s", ready, len(mods), reason)
-		if message != previous {
-			r.UI.Status(message)
-			previous = message
+		if !slices.Equal(previous, s.Items) {
+			previous = slices.Clone(s.Items)
+			r.UI.Progress(Event{Phase: Waiting, Snapshot: s})
 		}
 		select {
 		case <-waitCtx.Done():
-			if ctx.Err() != nil {
-				return workshop.Snapshot{}, ctx.Err()
-			}
-			return workshop.Snapshot{}, fmt.Errorf("download wait timed out after %s; check Steam Downloads and retry (or increase --wait-timeout)", limit)
 		case <-ticker.C:
 		}
 	}
+	if ctx.Err() != nil {
+		return workshop.Snapshot{}, ctx.Err()
+	}
+	return workshop.Snapshot{}, fmt.Errorf("download wait timed out after %s; check Steam Downloads and retry: %w", limit, waitCtx.Err())
 }

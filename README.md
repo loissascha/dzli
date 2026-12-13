@@ -68,6 +68,9 @@ can still reject the connection.
 | `doctor` | Diagnose local configuration and installation paths |
 | `--version`, `--help` | Version and command help |
 
+In `favorites`, press `r` to reload saved servers and refresh player counts,
+including changes made by another application using dzli.
+
 ## Documentation
 
 - [Configuration and stored files](docs/configuration.md)
@@ -79,3 +82,135 @@ can still reject the connection.
 
 The tool intentionally has no server-list service, telemetry, account credential
 storage, automatic unsubscribe, or mod deletion.
+
+## Using dzli as a Go library
+
+The CLI uses the same Go package you can import in your application. If you
+already ran `dzli setup`, your app can use that profile and Steam installation
+immediately. You don't need to install or run the CLI binary.
+
+### 1. Open the shared favorites list
+
+From your Go module, install a revision containing the library:
+
+```sh
+go get github.com/loissascha/dzli@main
+```
+
+For local development before publishing, point your module at your checkout
+instead:
+
+```sh
+go mod edit -replace github.com/loissascha/dzli=/absolute/path/to/dzli
+go get github.com/loissascha/dzli
+```
+
+Save this as `main.go` and run `go run .` to query the player counts of your
+saved servers. An unreachable server doesn't prevent the next query.
+
+```go
+package main
+
+import (
+    "context"
+    "fmt"
+    "log"
+
+    "github.com/loissascha/dzli"
+)
+
+func main() {
+    client, err := dzli.Open()
+    if err != nil {
+        log.Fatal(err)
+    }
+    favorites, err := client.Favorites()
+    if err != nil {
+        log.Fatal(err)
+    }
+    for _, f := range favorites {
+        info, err := client.QueryInfo(context.Background(), f.Target)
+        if err != nil {
+            log.Printf("%s: %v", f.Name, err)
+            continue
+        }
+        fmt.Printf("%s: %d/%d players\n", f.Name, info.Players, info.MaxPlayers)
+    }
+}
+```
+
+`Open()` uses the same [settings directory](docs/configuration.md) as the CLI.
+For `--config-dir`, use `dzli.OpenWithOptions(dzli.Options{ConfigDir: dir})`.
+Keep the client open: `Favorites()` and `Config()` read fresh data each time.
+There is no `Close()` call.
+
+### 2. Save a server and check its mods
+
+The following functions can go below `main`. Pass the actual game address and
+UDP query port. Saving a favorite works offline; adding the same address again
+updates its name and query port. Use `client.RemoveFavorite(address)` to remove it.
+
+```go
+func saveAndInspect(ctx context.Context, client *dzli.Client,
+    name, address string, queryPort int) error {
+    target, err := dzli.NewTarget(address, queryPort)
+    if err != nil {
+        return err
+    }
+    if err := client.AddFavorite(dzli.Favorite{Name: name, Target: target}); err != nil {
+        return err
+    }
+    mods, err := client.QueryMods(ctx, target)
+    if err != nil {
+        return err
+    }
+    snapshot, err := client.InspectMods(ctx, mods)
+    if err != nil {
+        return err
+    }
+    for _, item := range snapshot.Items {
+        fmt.Printf("%s (%d): ready=%t %s\n",
+            item.Mod.Name, item.Mod.ID, item.Ready, item.Reason)
+    }
+    return nil
+}
+```
+
+`QueryInfo` and `QueryMods` work before setup. `InspectMods` needs local settings.
+If `client.Config()` returns an error matching `os.ErrNotExist`, run `dzli setup`
+or offer the user `client.Discover()` and `dzli.DayZLibraries(root)` choices.
+Save the selected absolute paths and player name with
+`client.SaveConfig(dzli.Config{SteamRoot: root, SteamExe: exe, Library: library, Profile: name})`.
+`client.Doctor()` reports local installation problems.
+
+### 3. Connect to a favorite
+
+`Connect` runs the CLI's preparation and launch workflow. This example returns
+the items needing attention to the caller rather than prompting in a terminal:
+
+```go
+func join(ctx context.Context, client *dzli.Client, f dzli.Favorite) (dzli.Snapshot, error) {
+    var status dzli.Snapshot
+    err := client.Connect(ctx, f.Target, dzli.ConnectOptions{
+        OnProgress: func(e dzli.Event) {
+            fmt.Println(e.Phase)
+            if e.Phase == dzli.Inspected || e.Phase == dzli.Waiting {
+                status = e.Snapshot
+            }
+        },
+    })
+    return status, err
+}
+```
+
+If `errors.Is(err, dzli.ErrSubscriptionRequired)`, show the items where
+`item.NeedsSubscriptionGuidance()` is true. On user selection, call
+`client.OpenWorkshop(ctx, item.Mod.ID)`. The user subscribes in Steam, then
+retries. To handle this in one call, supply `ConnectOptions.OnSubscriptions`;
+it receives the snapshot and functions to open a page and refresh local status.
+Return `nil` to start waiting for downloads or an error to stop.
+
+Callbacks run synchronously. Run `Connect` off your UI thread and cancel its
+context to stop waiting. A successful return means Steam received the launch
+request. During a connection, reads remain available; competing writes or
+connections return `dzli.ErrBusy`. For all methods, run `go doc github.com/loissascha/dzli.Client`.

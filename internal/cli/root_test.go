@@ -5,11 +5,18 @@ import (
 	"io"
 	"testing"
 
-	"github.com/loissascha/dzli/internal/favorites"
+	"github.com/loissascha/dzli"
 )
 
 func TestFavoriteAddAndUpdateWithoutSteam(t *testing.T) {
 	dir := t.TempDir()
+	client, err := dzli.OpenWithOptions(dzli.Options{ConfigDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := client.AddFavorite(dzli.Favorite{Name: "Original", Target: dzli.Target{Address: "example.org:2302", QueryPort: 27015}}); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"First", "Renamed"} {
 		cmd := New("test")
 		cmd.SetOut(io.Discard)
@@ -18,7 +25,7 @@ func TestFavoriteAddAndUpdateWithoutSteam(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	entries, err := favorites.Load(dir)
+	entries, err := client.Favorites()
 	if err != nil || len(entries) != 1 || entries[0].Name != "Renamed" || entries[0].Address != "example.org:2302" || entries[0].QueryPort != 27016 {
 		t.Fatalf("%+v %v", entries, err)
 	}

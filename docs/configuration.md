@@ -17,7 +17,10 @@ when running development commands on macOS.
 
 Files are replaced atomically with mode `0600`; newly created directories use
 `0700`. An advisory process lock prevents concurrent dzli sessions from overwriting
-favorites or staging competing connections. Its file can remain after a session:
+favorites or staging competing connections. Opening a library client or browsing
+favorites does not take this lock. Favorites edits reload the list under lock,
+and connections hold it until completion or cancellation. Competing mutations
+fail immediately with `dzli.ErrBusy`. Its file can remain after a session:
 the OS releases the actual lock when the process exits.
 
 This version has no persistent cache or log files. Diagnostic messages go to the

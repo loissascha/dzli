@@ -7,24 +7,24 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/loissascha/dzli/internal/favorites"
-	"github.com/loissascha/dzli/internal/server"
+	"github.com/loissascha/dzli"
 )
 
 type favoritesModel struct {
-	entries       []favorites.Entry
+	entries       []dzli.Favorite
 	cursor        int
 	width, height int
 	confirm       bool
 	saving        bool
-	selected      *favorites.Entry
+	selected      *dzli.Favorite
 	err           error
 	message       string
-	save          func([]favorites.Entry) error
+	remove        func(string) error
+	load          func() ([]dzli.Favorite, error)
 	ctx           context.Context
-	query         func(context.Context, string) (server.Info, error)
-	counts        map[server.Target]favoriteInfo
-	queue         []favorites.Entry
+	query         func(context.Context, dzli.Target) (dzli.ServerInfo, error)
+	counts        map[dzli.Target]favoriteInfo
+	queue         []dzli.Favorite
 	generation    int
 	cancelQueries context.CancelFunc
 	queryContext  context.Context
@@ -32,25 +32,30 @@ type favoritesModel struct {
 
 type refreshFavorites struct{}
 
+type favoritesLoaded struct {
+	entries []dzli.Favorite
+	err     error
+}
+
 type favoriteInfo struct {
-	target     server.Target
+	target     dzli.Target
 	generation int
-	info       server.Info
+	info       dzli.ServerInfo
 	err        error
 }
 
 type favoritesSaved struct {
-	entries []favorites.Entry
+	entries []dzli.Favorite
 	err     error
 }
 
-func Favorites(ctx context.Context, entries []favorites.Entry, save func([]favorites.Entry) error, query func(context.Context, string) (server.Info, error)) (*favorites.Entry, error) {
+func Favorites(ctx context.Context, entries []dzli.Favorite, client *dzli.Client) (*dzli.Favorite, error) {
 	if err := RequireTerminal(); err != nil {
 		return nil, err
 	}
 	programCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	model := favoritesModel{entries: entries, width: 80, height: 24, save: save, ctx: programCtx, query: query}
+	model := favoritesModel{entries: entries, width: 80, height: 24, remove: client.RemoveFavorite, load: client.Favorites, ctx: programCtx, query: client.QueryInfo}
 	result, err := tea.NewProgram(model, tea.WithContext(ctx)).Run()
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
@@ -75,8 +80,8 @@ func (m *favoritesModel) refreshCounts() tea.Cmd {
 	}
 	m.queryContext, m.cancelQueries = context.WithCancel(m.ctx)
 	m.generation++
-	m.counts = make(map[server.Target]favoriteInfo)
-	m.queue = append([]favorites.Entry{}, m.entries...)
+	m.counts = make(map[dzli.Target]favoriteInfo)
+	m.queue = append([]dzli.Favorite{}, m.entries...)
 	var commands []tea.Cmd
 	for range min(4, len(m.queue)) {
 		commands = append(commands, m.nextQuery())
@@ -100,7 +105,7 @@ func (m *favoritesModel) nextQuery() tea.Cmd {
 		}
 		ctx, query, generation := m.queryContext, m.query, m.generation
 		return func() tea.Msg {
-			info, err := query(ctx, entry.QueryAddress())
+			info, err := query(ctx, entry.Target)
 			return favoriteInfo{target: entry.Target, generation: generation, info: info, err: err}
 		}
 	}
@@ -110,6 +115,25 @@ func (m *favoritesModel) nextQuery() tea.Cmd {
 func (m favoritesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case refreshFavorites:
+		cmd := m.refreshCounts()
+		return m, cmd
+	case favoritesLoaded:
+		m.saving = false
+		if msg.err != nil {
+			m.message = "Could not reload: " + msg.err.Error()
+			return m, nil
+		}
+		m.message = ""
+		if len(m.entries) > 0 {
+			for i, entry := range msg.entries {
+				if entry.Address == m.entries[m.cursor].Address {
+					m.cursor = i
+					break
+				}
+			}
+		}
+		m.entries = msg.entries
+		m.cursor = max(0, min(m.cursor, len(m.entries)-1))
 		cmd := m.refreshCounts()
 		return m, cmd
 	case favoriteInfo:
@@ -149,13 +173,13 @@ func (m favoritesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.confirm {
 			switch key {
 			case "y", "Y":
-				entries := append([]favorites.Entry{}, m.entries[:m.cursor]...)
+				entries := append([]dzli.Favorite{}, m.entries[:m.cursor]...)
 				entries = append(entries, m.entries[m.cursor+1:]...)
 				m.confirm = false
 				m.saving = true
 				m.message = "Saving…"
 				return m, func() tea.Msg {
-					return favoritesSaved{entries: entries, err: m.save(entries)}
+					return favoritesSaved{entries: entries, err: m.remove(m.entries[m.cursor].Address)}
 				}
 			case "n", "N", "esc", "q":
 				m.confirm = false
@@ -164,8 +188,16 @@ func (m favoritesModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		switch key {
 		case "r":
-			cmd := m.refreshCounts()
-			return m, cmd
+			if m.cancelQueries != nil {
+				m.cancelQueries()
+			}
+			m.generation++
+			m.saving = true
+			m.message = "Refreshing…"
+			return m, func() tea.Msg {
+				entries, err := m.load()
+				return favoritesLoaded{entries: entries, err: err}
+			}
 		case "q", "esc":
 			return m, tea.Quit
 		case "up", "k":

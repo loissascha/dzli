@@ -19,7 +19,7 @@ type fakeUI struct {
 	cancel   bool
 }
 
-func (*fakeUI) Status(string) {}
+func (*fakeUI) Progress(Event) {}
 func (u *fakeUI) Subscriptions(context.Context, workshop.Snapshot, func(context.Context, uint64) error, func() workshop.Snapshot) error {
 	u.prompted = true
 	if u.cancel {

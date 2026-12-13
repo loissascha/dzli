@@ -26,6 +26,7 @@ Important decisions:
 ## Package map
 
 ```text
+dzli           public Go client, shared settings, operations and callbacks
 cmd/dzli       process entry, signal context, version, exit codes
 internal/cli   command parsing, setup/discovery choices, service wiring
 internal/tui   forms, subscription menu, favorites screen
@@ -39,8 +40,12 @@ internal/favorites favorites schema and updates
 internal/vdf       bounded-depth text KeyValues parser
 ```
 
+The CLI and TUI consume the root `dzli` package, which has no terminal dependencies.
+`Open` resolves a directory; reads reload state and writes take the advisory lock.
+`Connect` holds that lock from configuration load through Steam handoff.
 `connect.Runner` accepts injectable query, inspection, staging, and Steam functions,
-plus a small UI interface. Tests exercise failed queries, download transitions,
+plus a small UI interface adapted to synchronous progress and subscription callbacks.
+The CLI formats structured events into terminal messages. Tests exercise failed queries, download transitions,
 timeouts, cancelled prompts, and staging errors without running Steam.
 
 The TUI does not own networking or Steam state. The favorites program exits before
@@ -53,7 +58,7 @@ Favorites query A2S_INFO directly at saved query endpoints through an injected
 operation. The list renders before results arrive; asynchronous commands run up
 to four queries at once, each with a three-second overall deadline. Results are
 keyed by target, not row index, and stale refresh generations and removed targets
-are ignored. Opening the page or pressing `r` refreshes counts; refresh and exit
+are ignored. Pressing `r` reloads the saved list before refreshing counts; refresh and exit
 cancel outstanding work. User-defined names and ordering are preserved. No
 directory service or API key is involved; displayed counts are server-reported.
 
