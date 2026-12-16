@@ -59,9 +59,14 @@ func DecodeMods(rules map[string][]byte) ([]Mod, error) {
 	if err != nil || version != 2 {
 		return nil, fmt.Errorf("unsupported or missing DayZ rules version %d", version)
 	}
-	overflow, err := r.ReadByte()
-	if err != nil || overflow != 0 {
-		return nil, fmt.Errorf("incomplete or overflowed DayZ mod metadata")
+	flags, err := r.ReadByte()
+	if err != nil {
+		return nil, fmt.Errorf("missing DayZ metadata flags")
+	}
+	// MAG sends 0x08 with complete mod and signature records. Its meaning
+	// is unconfirmed, so accept only that exact value in addition to zero.
+	if flags != 0 && flags != 0x08 {
+		return nil, fmt.Errorf("unsupported DayZ metadata flags 0x%02x (possible overflow)", flags)
 	}
 	var dlcFlags uint16
 	if err := binary.Read(r, binary.LittleEndian, &dlcFlags); err != nil {

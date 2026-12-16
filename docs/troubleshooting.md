@@ -32,9 +32,9 @@ again. Some hosting/network configurations can make server queries inaccessible
 even while the game endpoint is reachable. dzli deliberately does not scan ports
 or consult a third-party server API.
 
-An overflow, unsupported-version, or missing-metadata error means dzli cannot
-reliably determine the loadout. It stops rather than launching without mods.
-Include the exact error in a bug report.
+If metadata is missing or the server reports unsupported flags or a protocol
+version dzli doesn't recognize, dzli stops rather than launching without mods.
+Include the exact error and any hexadecimal flags in a bug report.
 
 ## Workshop page opens but nothing downloads
 

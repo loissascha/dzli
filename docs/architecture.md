@@ -101,8 +101,10 @@ The A2S implementation supports:
 - Raw byte rules values (binary content must not be Unicode-decoded first).
 
 DayZ's binary chunks are sorted by their little-endian two-byte keys, joined, and
-unescaped. The decoder reads protocol version, overflow flags, DLC hashes, mod
-records, and signature records. Truncated payloads, nonzero overflow flags,
+unescaped. The decoder reads protocol version, metadata flags, DLC hashes, mod
+records, and signature records. It accepts flags `0x00` and `0x08` only. MAG
+advertised `0x08` with complete mod and signature records; the bit's meaning
+is unconfirmed. Both values require the same validation. Truncated payloads,
 unsupported versions, zero Workshop IDs, and missing metadata are errors.
 
 An explicitly decoded zero-mod response is supported. Missing binary metadata is

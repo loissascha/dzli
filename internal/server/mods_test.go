@@ -51,6 +51,30 @@ func TestDecodeMods(t *testing.T) {
 	}
 }
 
+func TestDecodeModsMAGFlags(t *testing.T) {
+	// Synthetic, reduced version of MAG's response with a signature record.
+	data := modFixture(2615326826, 3516451222)
+	data[1] = 0x08
+	data[len(data)-1] = 1
+	data = append(data, 3, 'k', 'e', 'y')
+	decode := func(payload []byte) ([]Mod, error) {
+		return DecodeMods(map[string][]byte{"\x01\x01": encode(payload)})
+	}
+	mods, err := decode(data)
+	if err != nil || len(mods) != 2 || mods[0].ID != 2615326826 || mods[1].ID != 3516451222 {
+		t.Fatalf("MAG flags: mods=%v, err=%v", mods, err)
+	}
+	if _, err := decode(data[:len(data)-1]); err == nil {
+		t.Fatal("accepted truncated signature with MAG flags")
+	}
+	for _, flags := range []byte{0x02, 0x09, 0x0a, 0x80} {
+		data[1] = flags
+		if _, err := decode(data); err == nil {
+			t.Fatalf("accepted unsupported flags 0x%02x", flags)
+		}
+	}
+}
+
 func TestDecodeModsRejectsIncomplete(t *testing.T) {
 	valid := modFixture(42)
 	for i := 0; i < len(valid); i++ {
