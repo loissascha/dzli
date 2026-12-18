@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with:
+Start with `.\dzli.exe --version` and `.\dzli.exe doctor` in PowerShell, or on Linux:
 
 ```sh
 ./dzli --version
@@ -15,7 +15,8 @@ compatibility, server reachability, online Steam state, or successful game launc
 
 Run `setup` again and choose **Enter a different path**.
 
-- Steam root contains `steamapps`, often `~/.local/share/Steam`.
+- Steam root contains `steamapps`, often `~/.local/share/Steam` or
+  `C:\Program Files (x86)\Steam`. On Windows select `steam.exe` inside that root.
 - A secondary library also contains `steamapps`; select the library root, not
   `steamapps/common/DayZ`.
 - Mount external game drives before running setup.
@@ -70,10 +71,10 @@ Do not manually change Steam's completion flags to make dzli proceed.
 
 ## Game launches without mods, opens the launcher, or fails to join
 
-- Confirm DayZ can start normally through Steam using Proton.
+- Confirm DayZ can start normally through Steam.
 - Choose the DayZ client rather than the Windows launcher in Steam's launch-option
   selector.
-- Install Proton BattlEye Runtime and finish any first-run Steam setup.
+- Finish first-run Steam setup. On Linux enable Proton and install Proton BattlEye Runtime.
 - Inspect conflicting custom Steam launch options, especially an existing
   `-mod=` argument.
 - Verify the `@dzli-*` links inside DayZ point to the installed Workshop folders.
@@ -87,8 +88,13 @@ the initial scope.
 ## Staging path points elsewhere
 
 dzli will not overwrite a file or conflicting link. Inspect the reported path.
-If it is an old dzli symlink after moving a library, remove that link and retry.
+If it is an old dzli symlink or junction after moving a library, remove that link and retry.
 Do not remove the Workshop content it points to.
+
+On Windows, inspect links from the DayZ directory with
+`Get-ChildItem -Filter '@dzli-*' | Select-Object Name,LinkType,Target`.
+Junction creation requires write access there and local drive paths. Use NTFS
+for the game directory. Developer Mode is unnecessary for junctions.
 
 ## Another dzli session is active
 
@@ -98,7 +104,7 @@ another session is running.
 
 ## Reporting a problem
 
-Include dzli version, Linux distribution, native Steam installation location,
+Include dzli version, OS version, native Steam installation location,
 whether the library is on another disk, exact command (redact private addresses
 if needed), exact error, and `doctor` output.
 

@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 
 	"github.com/loissascha/dzli/internal/config"
+	"github.com/loissascha/dzli/internal/steam"
 )
 
 // IsConfigured checks the saved settings, not the current availability of Steam.
@@ -56,7 +58,7 @@ func selectPath(field string, candidates []string) (string, error) {
 // saves the profile atomically. It never prompts or starts Steam. If a choice
 // is needed, use errors.As to retrieve *SelectionError and retry with that path.
 func (c *Client) Setup(opts SetupOptions) error {
-	if err := RequireLinux(); err != nil {
+	if err := RequireSupportedPlatform(); err != nil {
 		return err
 	}
 	release, err := config.Lock(c.dir)
@@ -78,13 +80,8 @@ func (c *Client) Setup(opts SetupOptions) error {
 	cfg.Profile = strings.TrimSpace(cfg.Profile)
 
 	root := cmp.Or(opts.SteamRoot, cfg.SteamRoot)
-	cfg.SteamExe = cmp.Or(opts.SteamExe, cfg.SteamExe)
-	var discovery Discovery
-	if root == "" || cfg.SteamExe == "" {
-		discovery = c.Discover()
-	}
 	if root == "" {
-		root, err = selectPath("SteamRoot", discovery.Roots)
+		root, err = selectPath("SteamRoot", c.Discover().Roots)
 		if err != nil {
 			return err
 		}
@@ -93,11 +90,17 @@ func (c *Client) Setup(opts SetupOptions) error {
 	if err != nil {
 		return err
 	}
-	if root != cfg.SteamRoot {
+	if !steam.SamePath(root, cfg.SteamRoot) {
 		cfg.Library = ""
+		if runtime.GOOS == "windows" {
+			cfg.SteamExe = ""
+		}
 	}
 	cfg.SteamRoot = root
-	cfg.SteamExe = cmp.Or(cfg.SteamExe, discovery.SteamExe)
+	cfg.SteamExe = cmp.Or(opts.SteamExe, cfg.SteamExe)
+	if cfg.SteamExe == "" {
+		cfg.SteamExe = steam.Executable(root)
+	}
 	if cfg.SteamExe == "" {
 		return &SelectionError{Field: "SteamExe"}
 	}

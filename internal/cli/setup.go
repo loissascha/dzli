@@ -6,15 +6,17 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"charm.land/huh/v2"
 	"github.com/loissascha/dzli"
+	"github.com/loissascha/dzli/internal/steam"
 	"github.com/loissascha/dzli/internal/tui"
 )
 
 func (a *app) setup(ctx context.Context) error {
 	var c dzli.SetupOptions
-	if err := dzli.RequireLinux(); err != nil {
+	if err := dzli.RequireSupportedPlatform(); err != nil {
 		return err
 	}
 	if err := tui.RequireTerminal(); err != nil {
@@ -44,8 +46,11 @@ func (a *app) setup(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if runtime.GOOS == "windows" && !steam.SamePath(old.SteamRoot, c.SteamRoot) {
+		c.SteamExe, c.Library = "", ""
+	}
 	if c.SteamExe == "" {
-		c.SteamExe = discovery.SteamExe
+		c.SteamExe = steam.Executable(c.SteamRoot)
 	}
 	if err := tui.Input(ctx, "Native Steam executable", &c.SteamExe, func(s string) error {
 		path, err := dzli.ExpandPath(s)
@@ -78,7 +83,9 @@ func (a *app) setup(ctx context.Context) error {
 		return err
 	}
 	fmt.Printf("Saved %s\n", filepath.Join(a.client.ConfigDir(), "config.toml"))
-	fmt.Println("In Steam, enable Proton for DayZ and install the Proton BattlEye Runtime.")
+	if runtime.GOOS == "linux" {
+		fmt.Println("In Steam, enable Proton for DayZ and install the Proton BattlEye Runtime.")
+	}
 	fmt.Println("Launch DayZ once through Steam; choose the DayZ client rather than the launcher.")
 	fmt.Println("Then keep Steam running and online when using dzli.")
 	return nil

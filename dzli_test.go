@@ -17,6 +17,7 @@ func clients(t *testing.T) (*dzli.Client, *dzli.Client) {
 	t.Helper()
 	base := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", base)
+	t.Setenv("APPDATA", base)
 	first, err := dzli.Open()
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +54,8 @@ func TestSharedState(t *testing.T) {
 	if err != nil || len(list) != 1 || list[0] != f {
 		t.Fatalf("stale removal lost another client's edit: %+v %v", list, err)
 	}
-	cfg := dzli.Config{SteamRoot: "/steam", SteamExe: "/bin/steam", Library: "/games", Profile: "Player"}
+	root := t.TempDir()
+	cfg := dzli.Config{SteamRoot: root, SteamExe: filepath.Join(root, "steam.exe"), Library: filepath.Join(root, "games"), Profile: "Player"}
 	if err := b.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -73,13 +75,13 @@ func TestSharedState(t *testing.T) {
 }
 
 func TestConnectSubscriptionAndLock(t *testing.T) {
-	if runtime.GOOS != "linux" {
-		t.Skip("Connect requires Linux")
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		t.Skip("Connect requires Linux or Windows")
 	}
 	a, b := clients(t)
 	root := t.TempDir()
 	installGame(t, root)
-	exe := filepath.Join(root, "steam")
+	exe := filepath.Join(root, "steam.exe")
 	if err := os.WriteFile(exe, nil, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -88,30 +90,11 @@ func TestConnectSubscriptionAndLock(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	target, err := dzli.NewTarget("127.0.0.1:2302", conn.LocalAddr().(*net.UDPAddr).Port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Synthetic A2S_RULES response: one protocol-v2 mod, ID 42, name Test.
-	packet := []byte{255, 255, 255, 255, 0x45, 1, 0, 1, 1, 0,
-		2, 1, 2, 1, 2, 1, 2, 1, 1, 123, 1, 2, 1, 2, 1, 2, 8,
-		42, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 4, 'T', 'e', 's', 't', 1, 2, 0}
-	go func() {
-		var buf [64]byte
-		_, addr, err := conn.ReadFrom(buf[:])
-		if err == nil {
-			_, _ = conn.WriteTo(packet, addr)
-		}
-	}()
+	target := oneModServer(t)
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 	defer cancel()
 	var inspected bool
-	err = a.Connect(ctx, target, dzli.ConnectOptions{OnProgress: func(e dzli.Event) {
+	err := a.Connect(ctx, target, dzli.ConnectOptions{OnProgress: func(e dzli.Event) {
 		if e.Phase != dzli.Inspected {
 			return
 		}
@@ -133,4 +116,29 @@ func TestConnectSubscriptionAndLock(t *testing.T) {
 	if err := b.SaveConfig(cfg); err != nil {
 		t.Fatalf("lock leaked: %v", err)
 	}
+}
+
+func oneModServer(t *testing.T) dzli.Target {
+	t.Helper()
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	target, err := dzli.NewTarget("127.0.0.1:2302", conn.LocalAddr().(*net.UDPAddr).Port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Synthetic A2S_RULES response: one protocol-v2 mod, ID 42, name Test.
+	packet := []byte{255, 255, 255, 255, 0x45, 1, 0, 1, 1, 0,
+		2, 1, 2, 1, 2, 1, 2, 1, 1, 123, 1, 2, 1, 2, 1, 2, 8,
+		42, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 1, 2, 4, 'T', 'e', 's', 't', 1, 2, 0}
+	go func() {
+		var buf [64]byte
+		_, addr, err := conn.ReadFrom(buf[:])
+		if err == nil {
+			_, _ = conn.WriteTo(packet, addr)
+		}
+	}()
+	return target
 }

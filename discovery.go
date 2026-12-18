@@ -2,8 +2,8 @@ package dzli
 
 import (
 	"fmt"
-	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -17,15 +17,14 @@ type Discovery struct {
 	SteamExe string
 }
 
-// Discover finds native Steam roots and the steam executable on PATH without
-// requiring a saved configuration.
+// Discover finds native Steam roots and a matching executable when unambiguous.
 func (c *Client) Discover() Discovery {
-	exe, err := exec.LookPath("steam")
-	if err != nil {
-		exe = ""
-	}
 	roots := slices.DeleteFunc(steam.Roots(), func(root string) bool { return ValidateSteamRoot(root) != nil })
-	return Discovery{Roots: roots, SteamExe: exe}
+	var selected string
+	if len(roots) == 1 {
+		selected = roots[0]
+	}
+	return Discovery{Roots: roots, SteamExe: steam.Executable(selected)}
 }
 
 func resolveRoot(root string) (string, error) {
@@ -57,13 +56,18 @@ func DayZLibraries(root string) ([]string, error) {
 	return steam.DayZLibraries(path)
 }
 
+// RequireLinux checks specifically for Linux.
+// Deprecated: use RequireSupportedPlatform to check Steam runtime support.
 func RequireLinux() error { return steam.RequireLinux() }
+
+// RequireSupportedPlatform checks whether this OS supports Steam setup and launch.
+func RequireSupportedPlatform() error { return steam.RequireSupportedPlatform() }
 
 // ExpandPath resolves ~, relative paths and symlinks for setup.
 func ExpandPath(path string) (string, error) { return steam.ExpandPath(path) }
 
 func ValidateSteamRoot(path string) error {
-	if strings.Contains(path, "/.var/app/com.valvesoftware.Steam/") {
+	if runtime.GOOS != "windows" && strings.Contains(path, "/.var/app/com.valvesoftware.Steam/") {
 		return fmt.Errorf("Flatpak Steam is not supported in this release")
 	}
 	if !steam.IsRoot(path) {
@@ -87,7 +91,7 @@ type Diagnostics struct {
 
 func (c *Client) Doctor() Diagnostics {
 	cfg, err := c.Config()
-	d := Diagnostics{Runtime: RequireLinux(), Config: err}
+	d := Diagnostics{Runtime: RequireSupportedPlatform(), Config: err}
 	if err != nil {
 		return d
 	}

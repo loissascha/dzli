@@ -2,7 +2,7 @@
 
 ## Scope and decisions
 
-The first release targets native Steam on Linux x86-64. It is a single Go
+The CLI and library target native Steam on Linux and Windows x86-64. The CLI is a single Go
 executable with no helper process other than invoking the user's Steam executable.
 The CLI uses Cobra; setup/subscription forms use Huh v2; favorites use Bubble Tea
 v2 with Lip Gloss v2. Dependencies are pinned in `go.mod`/`go.sum`.
@@ -17,11 +17,11 @@ Important decisions:
 3. **Manual Workshop subscription.** Open Steam's community-file URL; the user
    subscribes. No Steamworks SDK, browser-cookie access, or SteamCMD.
 4. **Steam remains the installer.** dzli reads manifests and files and creates
-   its own mod symlinks; it never edits Steam's state.
+   its own mod links; it never edits Steam's state.
 5. **Explicit uncertainty.** A local readiness check is not remote version/hash
    verification. A launch request is not proof of game startup or server admission.
 6. **Small, inspectable persistence.** Versioned TOML settings and JSON favorites,
-   atomic replacement, and an OS-released advisory lock.
+   same-directory replacement, and an OS-released lock (`flock` or `LockFileEx`).
 
 ## Package map
 
@@ -80,7 +80,10 @@ directory service or API key is involved; displayed counts are server-reported.
    guidance is needed.
 9. Poll at two-second intervals, with a configurable overall wait deadline.
 10. Require two consecutive ready observations for modded launches.
-11. Stage `@dzli-<ID>` links inside the game directory.
+11. Stage `@dzli-<ID>` links inside the game directory. Linux creates symlinks.
+    Windows creates each NTFS directory exclusively and sets the junction on
+    that same handle. Reuse requires an existing
+    link to the same filesystem object.
 12. Invoke Steam with `-applaunch 221100`, `-nolauncher`, `-world=empty`,
     `-connect=<game endpoint>`, `-name=<profile>`, and one semicolon-separated
     `-mod=` argument when needed.

@@ -4,7 +4,7 @@ Read `README.md`, `docs/architecture.md`, and `CONTRIBUTING.md` first.
 
 ## Product constraints
 
-- Native Steam on Linux; macOS is for development/tests only.
+- Native Steam on Linux and Windows; macOS is for development/tests only.
 - Single Go executable; no separate helper, Python, SteamCMD, or Steamworks SDK.
 - No required API keys or third-party server-directory service.
 - Direct connections require explicit game and query ports; never guess/scan.
@@ -38,10 +38,10 @@ Bubble Tea update methods. Keep changes consistent with surrounding Go code.
 
 ## Verification
 
-Run `gofmt -w cmd internal`, `go vet ./...`, `go test -race ./...`, and `make linux`
+Run `gofmt -w cmd internal *.go`, `go vet ./...`, `go test -race ./...`, and `make linux windows`
 for substantial changes. Tests use synthetic fixtures, temporary directories,
 and loopback UDP; do not contact live servers without explicit user direction.
 
-Actual joining requires a Linux machine with Steam/DayZ. Follow
-`docs/linux-validation.md`, record what was truly verified, and clearly distinguish
-cross-compilation from runtime validation.
+Actual joining requires native Steam/DayZ. Follow `docs/linux-validation.md`
+and `docs/windows-validation.md` on their respective platforms. Distinguish
+cross-compilation and Wine tests from native runtime validation.

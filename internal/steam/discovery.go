@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strconv"
 
@@ -14,7 +15,7 @@ import (
 const AppID = "221100"
 
 func ExpandPath(path string) (string, error) {
-	if path == "~" || len(path) >= 2 && path[:2] == "~/" {
+	if path == "~" || len(path) >= 2 && path[0] == '~' && os.IsPathSeparator(path[1]) {
 		home, err := os.UserHomeDir()
 		if err != nil {
 			return "", err
@@ -33,29 +34,42 @@ func ExpandPath(path string) (string, error) {
 }
 
 func Roots() []string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil
-	}
-	data := os.Getenv("XDG_DATA_HOME")
-	if data == "" {
-		data = filepath.Join(home, ".local", "share")
-	}
-	candidates := []string{
-		filepath.Join(home, ".steam", "root"),
-		filepath.Join(home, ".steam", "steam"),
-		filepath.Join(data, "Steam"),
-	}
+	return validRoots(rootCandidates())
+}
+
+func validRoots(candidates []string) []string {
 	var roots []string
-	seen := map[string]bool{}
 	for _, path := range candidates {
+		if runtime.GOOS == "windows" && !filepath.IsAbs(path) {
+			continue
+		}
 		root, err := ExpandPath(path)
-		if err == nil && !seen[root] && IsRoot(root) {
+		if err == nil && !ContainsPath(roots, root) && IsRoot(root) {
 			roots = append(roots, root)
-			seen[root] = true
 		}
 	}
 	return roots
+}
+
+func SamePath(a, b string) bool {
+	if a == b {
+		return true
+	}
+	if runtime.GOOS != "windows" || a == "" || b == "" {
+		return false
+	}
+	left, err := os.Stat(a)
+	right, otherErr := os.Stat(b)
+	return err == nil && otherErr == nil && os.SameFile(left, right)
+}
+
+func ContainsPath(paths []string, path string) bool {
+	for _, p := range paths {
+		if SamePath(p, path) {
+			return true
+		}
+	}
+	return false
 }
 
 func IsRoot(root string) bool {
@@ -73,7 +87,6 @@ func Libraries(root string) ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read Steam libraries: %w", err)
 	}
-	seen := map[string]bool{root: true}
 	for key, value := range doc.Child("libraryfolders") {
 		if _, err := strconv.Atoi(key); err != nil {
 			continue
@@ -89,9 +102,8 @@ func Libraries(root string) ([]string, error) {
 		if err != nil {
 			continue
 		} // Unmounted libraries are not usable.
-		if !seen[path] {
+		if !ContainsPath(libraries, path) {
 			libraries = append(libraries, path)
-			seen[path] = true
 		}
 	}
 	sort.Strings(libraries)

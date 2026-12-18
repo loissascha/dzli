@@ -8,11 +8,12 @@ Use the Go version in `go.mod`. No Steam account is needed for automated tests.
 go mod download
 make build
 make check
-make linux
+make linux windows
 ```
 
-`make check` runs vet and race-enabled tests. `make linux` cross-compiles a single
-Linux x86-64 executable without CGO. macOS is a development/test host, not a
+`make check` runs vet and race-enabled tests. `make linux` and `make windows`
+cross-compile x86-64 executables without CGO. On Windows, use `go test ./...`
+and `go build -o dzli.exe ./cmd/dzli` from PowerShell. macOS is a development/test host, not a
 supported DayZ runtime.
 
 Before submitting changes:
@@ -53,9 +54,10 @@ framework is required.
 
 ## Releases
 
-CI checks Linux and macOS and uploads a Linux build artifact. Version tags matching
-`v*` run the release workflow, creating a tarball/checksum and a draft GitHub release.
+CI checks Linux, Windows and macOS and uploads Linux and Windows binaries. Version tags matching
+`v*` run the release workflow, creating a tarball, ZIP, checksums and a draft GitHub release.
 `main.version` is injected with `-ldflags` at build time.
 
-Follow [Linux validation](docs/linux-validation.md) before publishing. Build/test
+Follow [Linux validation](docs/linux-validation.md) and
+[Windows validation](docs/windows-validation.md) before publishing. Build/test
 success alone must not be described as a successful DayZ connection.

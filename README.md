@@ -1,14 +1,16 @@
 # dzli
 
-A small DayZ connection helper for Linux. Give it a server's game address and
+A small DayZ connection helper for Linux and Windows. Give it a server's game address and
 query port; dzli discovers the required mods, guides you through subscribing in
 Steam, waits for local installation readiness, and launches DayZ.
 
 ## Requirements
 
-- Linux x86-64 with **native Steam**, signed in and online.
+- Linux or Windows x86-64 with **native Steam**, signed in and online.
 - DayZ installed through Steam (app ID `221100`).
-- Proton enabled for DayZ and Proton BattlEye Runtime installed.
+- Linux: Proton enabled for DayZ and Proton BattlEye Runtime installed.
+- Windows 10/11: local Steam libraries and a writable NTFS DayZ directory
+  for mod junctions. Native Steam/DayZ joining on Windows awaits validation.
 - A terminal and the server's **game port and UDP query port**.
 
 Start DayZ through Steam once to finish first-run setup. Select the DayZ client
@@ -20,7 +22,18 @@ account login is needed.
 
 ## Get the binary
 
-Download `dzli` from [Releases](https://github.com/loissascha/dzli/releases), then:
+Download and extract your platform's archive from [Releases](https://github.com/loissascha/dzli/releases).
+For a development build, see [Contributing](CONTRIBUTING.md).
+
+**Windows** (PowerShell in the extracted folder):
+
+```powershell
+.\dzli.exe setup
+.\dzli.exe doctor
+.\dzli.exe connect dayz.example.org:2302 --query-port 27016
+```
+
+**Linux**:
 
 ```sh
 chmod +x dzli
@@ -78,6 +91,7 @@ including changes made by another application using dzli.
 - [Troubleshooting](docs/troubleshooting.md)
 - [Architecture and technical decisions](docs/architecture.md)
 - [Linux validation procedure](docs/linux-validation.md)
+- [Windows validation procedure](docs/windows-validation.md)
 - [Contributing](CONTRIBUTING.md)
 - [Instructions for coding agents](AGENTS.md)
 

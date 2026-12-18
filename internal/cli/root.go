@@ -21,13 +21,13 @@ type app struct {
 func New(version string) *cobra.Command {
 	a := &app{}
 	root := &cobra.Command{
-		Use: "dzli", Short: "Prepare mods and connect to DayZ servers on Linux",
+		Use: "dzli", Short: "Prepare mods and connect to DayZ servers on Linux and Windows",
 		Version: version, SilenceUsage: true, SilenceErrors: true,
 	}
 	root.SetOut(os.Stdout)
 	root.SetErr(os.Stderr)
 	root.CompletionOptions.DisableDefaultCmd = true
-	root.PersistentFlags().StringVar(&a.dir, "config-dir", "", "Configuration directory (default: $XDG_CONFIG_HOME/dzli or ~/.config/dzli)")
+	root.PersistentFlags().StringVar(&a.dir, "config-dir", "", `Configuration directory (default: $XDG_CONFIG_HOME/dzli or ~/.config/dzli; Windows: %APPDATA%\dzli)`)
 	root.AddCommand(
 		&cobra.Command{
 			Use: "setup", Aliases: []string{"init"}, Short: "Discover native Steam and configure DayZ",
@@ -81,7 +81,7 @@ func (a *app) connectCommand() *cobra.Command {
 			if wait <= 0 {
 				return fmt.Errorf("--wait-timeout must be positive")
 			}
-			if err := dzli.RequireLinux(); err != nil {
+			if err := dzli.RequireSupportedPlatform(); err != nil {
 				return err
 			}
 			// Capture and save the user's name before setup or any network work.
@@ -101,7 +101,7 @@ func (a *app) connectCommand() *cobra.Command {
 }
 
 func (a *app) connect(ctx context.Context, target dzli.Target, wait time.Duration) error {
-	if err := dzli.RequireLinux(); err != nil {
+	if err := dzli.RequireSupportedPlatform(); err != nil {
 		return err
 	}
 	if err := a.ensureConfig(ctx); err != nil {

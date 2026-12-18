@@ -20,7 +20,7 @@ import (
 type Client struct{ dir string }
 
 type Options struct {
-	ConfigDir string // Empty uses the CLI's XDG default.
+	ConfigDir string // Empty uses the CLI's platform default.
 }
 
 // Open resolves the default directory without requiring setup or Steam.

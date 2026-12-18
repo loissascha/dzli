@@ -20,22 +20,19 @@ func Stage(gameDir string, snapshot Snapshot) ([]string, error) {
 		}
 		name := "@dzli-" + strconv.FormatUint(item.Mod.ID, 10)
 		link := filepath.Join(gameDir, name)
-		existing, err := os.Readlink(link)
+		_, err := os.Readlink(link)
 		if err == nil {
-			if !filepath.IsAbs(existing) {
-				existing = filepath.Join(gameDir, existing)
-			}
-			a, aErr := filepath.EvalSymlinks(existing)
-			b, bErr := filepath.EvalSymlinks(item.Path)
-			if aErr != nil || bErr != nil || a != b {
+			a, aErr := os.Stat(link)
+			b, bErr := os.Stat(item.Path)
+			if aErr != nil || bErr != nil || !os.SameFile(a, b) {
 				return nil, fmt.Errorf("staging path %s points elsewhere; inspect and remove that link before retrying", link)
 			}
 		} else {
 			if _, statErr := os.Lstat(link); !os.IsNotExist(statErr) {
 				return nil, fmt.Errorf("staging path already exists or is inaccessible: %s", link)
 			}
-			if err := os.Symlink(item.Path, link); err != nil {
-				return nil, fmt.Errorf("stage mod: %w", err)
+			if err := createLink(item.Path, link); err != nil {
+				return nil, fmt.Errorf("stage mod %s: %w", name, err)
 			}
 		}
 		names = append(names, name)

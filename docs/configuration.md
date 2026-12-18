@@ -2,7 +2,8 @@
 
 ## Location
 
-Settings and favorites live together:
+Settings and favorites live together. On Windows the default directory is
+`%APPDATA%\dzli`. Linux and macOS use:
 
 ```text
 ${XDG_CONFIG_HOME:-$HOME/.config}/dzli/
@@ -15,8 +16,9 @@ ${XDG_CONFIG_HOME:-$HOME/.config}/dzli/
 directory. The default intentionally follows Linux XDG conventions, including
 when running development commands on macOS.
 
-Files are replaced atomically with mode `0600`; newly created directories use
-`0700`. An advisory process lock prevents concurrent dzli sessions from overwriting
+Writes use a temporary file in the same directory and replace the destination
+after flushing. Unix files use mode `0600` and new directories use `0700`.
+Windows uses inherited permissions. A process lock prevents concurrent dzli sessions from overwriting
 favorites or staging competing connections. Opening a library client or browsing
 favorites does not take this lock. Favorites edits reload the list under lock,
 and connections hold it until completion or cancellation. Competing mutations
@@ -45,8 +47,19 @@ Setup resolves `~` and symlinks. Hand-edited paths must be absolute.
 Rerunning `setup` preloads current values and offers discovered paths or manual
 entry. No API keys are requested.
 
-Steam discovery checks `~/.steam/root`, `~/.steam/steam`, and
-`${XDG_DATA_HOME:-~/.local/share}/Steam`, deduplicates aliases, and reads
+On Windows, setup checks the current user's Valve Steam registry entries,
+the machine-wide installation paths and the Program Files directories. Example:
+
+```toml
+version = 1
+steam_root = 'C:\Program Files (x86)\Steam'
+steam_executable = 'C:\Program Files (x86)\Steam\steam.exe'
+dayz_library = 'D:\SteamLibrary'
+profile_name = 'Alex'
+```
+
+On Linux, discovery checks `~/.steam/root`, `~/.steam/steam`, and
+`${XDG_DATA_HOME:-~/.local/share}/Steam`. Both platforms deduplicate aliases and read
 `steamapps/libraryfolders.vdf` for secondary drives. Unmounted libraries cannot
 be selected. A manually selected DayZ library is also searched for Workshop items.
 
@@ -81,7 +94,8 @@ it. Malformed favorites must be repaired or backed up and removed.
 ## Other filesystem effects
 
 dzli creates links named `@dzli-<Workshop ID>` directly in the DayZ installation
-directory. Each points to the existing Steam-owned mod directory. Relative mod
+directory. Linux uses symbolic links. Windows uses directory junctions on NTFS
+with local drive targets, including other local drives. Each points to the existing Steam-owned mod directory. Relative mod
 names keep launch arguments independent of library paths with spaces.
 
 Existing matching links are reused. Files or conflicting links are not overwritten.
@@ -95,4 +109,4 @@ This does **not** unsubscribe from mods, delete downloaded content, remove stage
 links, or change Steam's Proton/launch preferences.
 
 To completely remove dzli-created links, inspect `@dzli-*` entries in the DayZ
-directory and remove the symlinks only. Manage subscriptions/content through Steam.
+directory and remove the symlinks or junctions only. Manage subscriptions/content through Steam.

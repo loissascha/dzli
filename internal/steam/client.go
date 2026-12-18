@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"runtime"
 	"strconv"
@@ -23,23 +22,25 @@ func RequireLinux() error {
 	return nil
 }
 
-func ValidateExecutable(path string) error {
-	info, err := os.Stat(path)
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() || info.Mode()&0111 == 0 {
-		return fmt.Errorf("not an executable file: %s", path)
+func RequireSupportedPlatform() error {
+	if runtime.GOOS != "linux" && runtime.GOOS != "windows" {
+		return fmt.Errorf("Steam setup and launching require native Steam on Linux or Windows (running on %s)", runtime.GOOS)
 	}
 	return nil
 }
 
 func (c Client) Run(ctx context.Context, args ...string) error {
-	if err := RequireLinux(); err != nil {
+	if err := RequireSupportedPlatform(); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	// OpenWorkshop can also be called with a manually edited configuration.
+	if runtime.GOOS == "windows" {
+		if err := ValidateExecutable(c.Executable); err != nil {
+			return err
+		}
 	}
 	// Steam may keep its invocation alive when starting the client. Never kill
 	// the shared Steam client when dzli exits or is cancelled.

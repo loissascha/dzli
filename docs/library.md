@@ -57,7 +57,8 @@ func main() {
 }
 ```
 
-`Open()` uses `${XDG_CONFIG_HOME:-$HOME/.config}/dzli`. For a separate profile
+`Open()` uses `%APPDATA%\dzli` on Windows and `${XDG_CONFIG_HOME:-$HOME/.config}/dzli`
+on Linux and macOS. For a separate profile
 directory, use `dzli.OpenWithOptions(dzli.Options{ConfigDir: dir})`, equivalent to
 the CLI's `--config-dir`. `client.ConfigDir()` gives the resolved directory.
 Reuse the client across goroutines. It needs no `Close()` call.
@@ -68,12 +69,15 @@ drive; use `client.Doctor()` to check current paths.
 
 ## 2. Set up Steam and DayZ
 
-Setup and launching require Linux with native Steam. Install DayZ, enable Proton,
-install Proton BattlEye Runtime and launch the DayZ client once through Steam.
+Setup and launching require native Steam on Linux or Windows. Check
+`dzli.RequireSupportedPlatform()` if your UI needs to enable those actions.
+`RequireLinux()` still checks Linux specifically. On Linux, enable Proton and
+install Proton BattlEye Runtime. On Windows, use a writable NTFS game directory
+and local Workshop content. Launch the DayZ client once through Steam.
 Keep Steam online with downloads enabled. Server queries and favorites work
 before setup.
 
-Ask for a player name. On a machine with one Steam root, `steam` on `PATH`
+Ask for a player name. On a machine with one Steam root, a discoverable executable
 and one DayZ installation, this is the entire setup call:
 
 ```go
@@ -126,7 +130,7 @@ as `SetupOptions`:
 | Field | Where to get it |
 | --- | --- |
 | `SteamRoot` | `client.Discover().Roots` lists native Steam directories containing `steamapps`. |
-| `SteamExe` | `client.Discover().SteamExe` is the executable found on `PATH`, or empty. Supply a file path, not a command line. |
+| `SteamExe` | `client.Discover().SteamExe` uses `PATH` on Linux or the single detected root's `steam.exe` on Windows. If empty, `Setup` tries the selected Windows root before requesting a path. |
 | `Library` | `dzli.DayZLibraries(root)` finds libraries with DayZ, including secondary drives. `dzli.SteamLibraries(root)` lists all mounted Steam libraries. Select the directory **containing** `steamapps`, not `steamapps/common/DayZ`. |
 | `Profile` | Ask the player. `dzli.ValidateProfile(name)` provides immediate input validation. |
 
@@ -150,7 +154,8 @@ func changeProfile(client *dzli.Client, name string) error {
 ```
 
 Empty fields mean “keep the saved value.” Changing `SteamRoot` triggers fresh
-DayZ library discovery unless you specify `Library`. `Setup` rechecks the
+DayZ library discovery unless you specify `Library`. On Windows a changed root
+also triggers fresh executable discovery unless you supply `SteamExe`. `Setup` rechecks the
 installation even for a profile edit. `SaveConfig` is the lower-level option:
 it writes a **complete** configuration with absolute paths and validates the
 file format without checking installed files.

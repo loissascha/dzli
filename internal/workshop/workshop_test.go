@@ -71,6 +71,16 @@ func TestStagePreservesUserFiles(t *testing.T) {
 		t.Fatalf("not idempotent: %v", err)
 	}
 	link := filepath.Join(game, names[0])
+	if _, err := os.Stat(filepath.Join(link, "meta.cpp")); err != nil {
+		t.Fatalf("staged link is unusable: %v", err)
+	}
+	other := Inspect([]string{fixture(t, readyManifest)}, []server.Mod{{ID: 123}})
+	if _, err := Stage(game, other); err == nil {
+		t.Fatal("accepted a link pointing elsewhere")
+	}
+	if _, err := Stage(game, s); err != nil {
+		t.Fatalf("conflict changed original link: %v", err)
+	}
 	if err := os.Remove(link); err != nil {
 		t.Fatal(err)
 	}

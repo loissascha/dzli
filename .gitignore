@@ -1,5 +1,7 @@
 /bin/
 /dist/
 /dzli
+/dzli.exe
+*.test.exe
 *.test
 coverage.out

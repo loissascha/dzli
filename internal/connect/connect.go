@@ -60,7 +60,7 @@ func Libraries(c config.Config) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !slices.Contains(libraries, c.Library) {
+	if !steam.ContainsPath(libraries, c.Library) {
 		libraries = append(libraries, c.Library)
 	}
 	return libraries, nil

@@ -123,7 +123,7 @@ func (c *Client) Connect(ctx context.Context, target Target, opts ConnectOptions
 	if opts.WaitTimeout < 0 {
 		return fmt.Errorf("negative wait timeout")
 	}
-	if err := RequireLinux(); err != nil {
+	if err := RequireSupportedPlatform(); err != nil {
 		return err
 	}
 	release, err := config.Lock(c.dir)

@@ -23,7 +23,7 @@ func (a *app) doctorCommand() *cobra.Command {
 				}
 			}
 			d := a.client.Doctor()
-			check("Linux runtime", d.Runtime)
+			check("Supported runtime", d.Runtime)
 			check("Configuration", d.Config)
 			if d.Config == nil {
 				check("Steam root", d.SteamRoot)
@@ -37,7 +37,11 @@ func (a *app) doctorCommand() *cobra.Command {
 					fmt.Fprintf(out, "     Workshop manifest: %s\n", path)
 				}
 			}
-			fmt.Fprintln(out, "Manual checks: Steam online; Proton enabled for DayZ; Proton BattlEye Runtime installed; Steam Downloads unpaused.")
+			if runtime.GOOS == "windows" {
+				fmt.Fprintln(out, "Manual checks: Steam online; Steam Downloads unpaused; writable NTFS DayZ directory for mod junctions.")
+			} else {
+				fmt.Fprintln(out, "Manual checks: Steam online; Proton enabled for DayZ; Proton BattlEye Runtime installed; Steam Downloads unpaused.")
+			}
 			fmt.Fprintln(out, "doctor checks local paths, not server connectivity, Workshop freshness, or successful game launch.")
 			if failures > 0 {
 				return fmt.Errorf("%d diagnostic check(s) failed", failures)
