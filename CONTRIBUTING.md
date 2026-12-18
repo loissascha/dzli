@@ -54,10 +54,28 @@ framework is required.
 
 ## Releases
 
-CI checks Linux, Windows and macOS and uploads Linux and Windows binaries. Version tags matching
-`v*` run the release workflow, creating a tarball, ZIP, checksums and a draft GitHub release.
-`main.version` is injected with `-ldflags` at build time.
-
 Follow [Linux validation](docs/linux-validation.md) and
-[Windows validation](docs/windows-validation.md) before publishing. Build/test
+[Windows validation](docs/windows-validation.md) **before tagging**. Build/test
 success alone must not be described as a successful DayZ connection.
+
+`make version` prints the Git version embedded by the build targets. You can
+override it with `VERSION=...`. To release, commit your changes, check that
+`HEAD` is the intended commit and `origin` is the intended repository, then
+choose one command:
+
+| Command | Example starting at `v1.2.1` |
+| --- | --- |
+| `make release-patch` | `v1.2.2` |
+| `make release-minor` | `v1.3.0` |
+| `make release-major` | `v2.0.0` |
+
+Each command requires a clean working tree, fetches tags from `origin`, and
+bumps the highest stable `vMAJOR.MINOR.PATCH` tag (default `v0.0.0`). It creates
+an annotated tag on `HEAD` and pushes only that tag. If the push fails, inspect
+the local tag and retry `git push origin refs/tags/<tag>` after resolving the
+failure. Running the Make target again would increment the version again.
+
+**Pushing a three-part version tag triggers automatic publication.** GitHub
+Actions tests on Windows and Linux, builds both executables with the tag as
+their version, and publishes `dzli-linux-amd64`, `dzli-windows-amd64.exe` and
+`SHA256SUMS` with generated release notes.

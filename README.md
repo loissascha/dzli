@@ -22,12 +22,14 @@ account login is needed.
 
 ## Get the binary
 
-Download and extract your platform's archive from [Releases](https://github.com/loissascha/dzli/releases).
+Download the standalone binary for your platform from [Releases](https://github.com/loissascha/dzli/releases).
+`SHA256SUMS` contains checksums for both binaries.
 For a development build, see [Contributing](CONTRIBUTING.md).
 
-**Windows** (PowerShell in the extracted folder):
+**Windows** (PowerShell in the download folder):
 
 ```powershell
+Rename-Item .\dzli-windows-amd64.exe dzli.exe
 .\dzli.exe setup
 .\dzli.exe doctor
 .\dzli.exe connect dayz.example.org:2302 --query-port 27016
@@ -36,6 +38,7 @@ For a development build, see [Contributing](CONTRIBUTING.md).
 **Linux**:
 
 ```sh
+mv dzli-linux-amd64 dzli
 chmod +x dzli
 ./dzli setup
 ```

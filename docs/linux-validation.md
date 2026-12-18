@@ -58,5 +58,5 @@ Record distribution, Steam build/channel, Proton version, dzli version, which
 scenarios passed, and failures. Sanitized real packet/manifest fixtures should be
 added as regressions when behavior differs from the synthetic tests.
 
-Release automation creates a **draft** release. Publish after reviewing the Linux
-integration results and documenting known limitations.
+Review integration results and document known limitations before pushing a
+version tag. Release automation publishes automatically after checks pass.

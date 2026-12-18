@@ -17,7 +17,7 @@ CLI in the same Wine prefix. These checks did not exercise native Steam or DayZ.
 
 ## Native acceptance checks
 
-Build `go build -o dzli.exe ./cmd/dzli` or extract the Windows release ZIP.
+Build `go build -o dzli.exe ./cmd/dzli` or rename `dzli-windows-amd64.exe` to `dzli.exe`.
 Confirm DayZ starts normally from Steam. Keep Steam running and online.
 
 ```powershell

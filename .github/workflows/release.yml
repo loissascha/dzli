@@ -1,10 +1,10 @@
 name: Release
 on:
   push:
-    tags: ["v*"]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   windows-test:
@@ -19,32 +19,32 @@ jobs:
       - run: go test ./...
   release:
     needs: windows-test
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
           cache: true
       - run: go vet ./...
       - run: go test -race ./...
-      - name: Build
+      - name: Build standalone binaries and check version
         env:
           VERSION: ${{ github.ref_name }}
-        run: make linux windows VERSION="$VERSION"
-      - name: Archive and checksum
         run: |
-          mkdir -p dist/package
-          cp dist/dzli-linux-amd64 dist/package/dzli
-          cp README.md dist/package/
-          cp -R docs dist/package/
-          tar -C dist/package -czf dist/dzli-linux-amd64.tar.gz dzli README.md docs
-          cp dist/dzli-windows-amd64.exe dist/package/dzli.exe
-          (cd dist/package && zip -rq ../dzli-windows-amd64.zip dzli.exe README.md docs)
-          cd dist
-          sha256sum dzli-linux-amd64.tar.gz dzli-windows-amd64.zip > SHA256SUMS
-      - name: Draft release for platform validation
+          make linux windows VERSION="$VERSION"
+          ./dist/dzli-linux-amd64 --version | grep -Fx "dzli version $VERSION"
+      - name: Generate SHA-256 checksums
+        working-directory: dist
+        run: sha256sum dzli-linux-amd64 dzli-windows-amd64.exe > SHA256SUMS
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/dzli-linux-amd64.tar.gz dist/dzli-windows-amd64.zip dist/SHA256SUMS --draft --generate-notes
+        run: |
+          gh release create "$TAG" --verify-tag --generate-notes --title "dzli $TAG" \
+            dist/dzli-linux-amd64 dist/dzli-windows-amd64.exe dist/SHA256SUMS
